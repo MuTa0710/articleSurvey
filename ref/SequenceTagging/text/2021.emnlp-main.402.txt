@@ -1,0 +1,773 @@
+﻿        RA ST: Domain-Robust Dialogue Rewriting as Sequence Tagging 
+
+                 1∗                    2y                 3∗             2                    2                     2 
+      Jie Hao  ,    Linfeng Song  , Liwei Wang              , Kun Xu  , Zhaopeng Tu  ,  and  Dong Yu 
+                                       1Florida State University, FL, USA 
+
+                                            haoj8711@gmail.com 
+                                     2Tencent AI Lab, Bellevue, WA, USA 
+
+                           {lfsong,kxkunxu,zptu,dyu}@tencent.com 
+                                    3The Chinese University of Hong Kong 
+
+                                         lwwang@cse.cuhk.edu.hk 
+
+                        Abstract                                     Turn           Utterance with Translation 
+
+                                                                                     上w最近)气怎H7？ 
+     The task of dialogue rewriting aims to recon-                    u1 
+                                                                             (How is the recent weather in Shanghai?) 
+     struct the latest dialogue utterance by copying 
+     the missing content from the dialogue context.                   u2              最近ˇ84)下Ł 。 
+     Until  now,  the  existing  models  for  this  task                           (It is always raining recently.) 
+
+     suffer  from  the  robustness  issue,  i.e.,  perfor-                               ‹)1/这7 。 
+                                                                      u3 
+     mances  drop  dramatically  when  testing  on  a                                  (Winter is like this.) 
+     different dataset.  We address this robustness                     0        上w‹)1/ˇ84)下Ł 。 
+     issue by proposing a novel sequence-tagging-                     u3     (It is always raining in winter Shanghai.) 
+
+     based  model  so  that  the  search  space  is  sig- 
+     niﬁcantly  reduced,   yet  the  core  of  this  task      Table  1:  An  example  dialogue  including  the  context 
+     is  still  well  covered. As  a  common  issue  of         utterances (u  and u  ), the latest utterance (u  ) and the 
+                                                                              1      2                          3 
+     most  tagging  models  for  text  generation,  the                                0 
+                                                                rewritten utterance (u  ). 
+                                                                                       3 
+     model’s outputs may lack ﬂuency.       To allevi- 
+     ate  this  issue,  we  inject  the  loss  signal  from     on these tasks are still far from satisfactory, not to 
+     BLEU or GPT-2 under a REINFORCE frame- 
+                                                                mention their uncovered situations, such as when a 
+     work.  Experiments show huge improvements 
+     of our model over the current state-of-the-art            whole verb phrase is omitted. 
+     systems when transferring to another dataset.                 Recently, the task of dialogue utterance rewriting 
+                                                                (Su et al., 2019; Pan et al., 2019; Elgohary et al., 
+1    Introduction                                               2019) was proposed as for explicitly representing 
+
+Recent years have witnessed increasing attention                multi-turn dialogues. The task aims to reconstruct 
+in conversation-based tasks, such as conversational             the latest dialogue utterance into a new utterance 
+question answering (Choi et al., 2018; Reddy et al.,            that is semantically equivalent to the original one 
+2019; Sun et al., 2019), dialogue response genera-              and can be understood without referring to the con- 
+tion (Li et al., 2017; Zhang et al., 2018; Wu et al.,           text.  In  another  point  of  view,  it  integrates  the 
+2019; Zhou et al., 2020), dialogue state tracking               recovering of both coreference and omission. As 
+(Eric et al., 2020; Zeng et al., 2021) and dialogue             shown in Table 1, the incomplete utterance u3  omit 
+understanding (Xu et al., 2021; Song et al., 2021;             “上w (Shanghai)” and refer “ˇ84)下Ł (always 
+Yu et al., 2020), mainly due to increasing commer-              raining)” with pronoun “这7 (this)”. By explicitly 
+cial demands. However, current models still face                rewriting the dropped information into the latest 
+tremendous challenges in representing multi-turn                utterance,  the  downstream  dialogue  model  only 
+dialogues, due to the frequent omission (a.k.a. el-             needs to take the last utterance.  Thus the burden 
+lipsis) and coreference that people naturally use               on long-range reasoning can be largely relieved. 
+in conversations for brevity.       Speciﬁcally, recent            Most previous efforts (Su et al., 2019; Pan et al., 
+work (Su et al., 2019) has shown that ellipsis and              2019; Elgohary et al., 2019; Xu et al., 2020) con- 
+coreference can exist in more than 70% of dialogue              sider this task as a standard text-generation prob- 
+utterances.    To tackle this problem, people have              lem, adopting a sequence-to-sequence model with 
+proposed coreference resolution and zero pronoun                a copy mechanism (Gulcehre et al., 2016; Gu et al., 
+recovery.    But, the state-of-the-art performances             2016; See et al., 2017).  They have demonstrated 
+     ∗                                                          almost ready-to-use performances on the test set 
+      Work done while J. Hao was interning and L. Wang was 
+working at Tencent AI Lab.                                      from the same data source as the training set. How- 
+     y Corresponding author.                                    ever, they are not robust, as our experiments show 
+
+                                                           4913 
+
+       Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing, pages 4913–4924 
+                         November 7–11, 2021. ©2021 Association for Computational Linguisticsc 
+﻿that their performances can drop dramatically (by          dard text generation problem, adopting sequence- 
+roughly 33 BLEU4 (Papineni et al., 2002) points            to-sequence models with copy mechanism to tackle 
+and 44 percent of exact match) on another test set         this problem.  Later work (Pan et al., 2019; Zhou 
+created  from  a  different  data  source  (not  neces-    et  al.,  2019; Huang  et  al.,  2021)  explores  task- 
+sarily from a totally different domain). We argue          speciﬁc  features  for  additional  gains  in  perfor- 
+that it may not be the best practice to model ut-          mance.    For instance, Pan et al. (2019) adopts a 
+terance rewriting as standard text generation. One         pipeline-based method, where all context words 
+main reason is that text generation introduces an          that need to be inserted during rewriting are iden- 
+overly large search space, while a rewriting output        tiﬁed in the ﬁrst step.   The second step adopts a 
+(e.g., u0 in Table 1) always keeps the core semantic       pointer generator that takes the outputs of the ﬁrst 
+        3 
+meaning of its input (e.g., u  ). Besides, exposure3       step as additional features to produce the output. 
+bias (Wiseman and Rush, 2016) can further exacer-             Xu et al. (2020) train a model of semantic role 
+bate the problem for test cases that are not similar       labeling (SRL) to highlight the core meaning (e.g., 
+to the training set, resulting in outputs that convey      who did what to whom) of each input dialogue 
+different semantic meanings from the inputs.               to prevent their rewriter from violating this infor- 
+   In this paper, we propose a novel solution that         mation. To obtain an accurate SRL model on dia- 
+treats utterance rewriting as multi-task sequence          logues, they manually annotate SRL information 
+tagging. In particular, for each input word, we de-        for more than 27,000 dialogue turns, which is time- 
+cide whether to delete it or not, and at the same          consuming and costly. Liu et al. (2020) casts this 
+time, we choose what span from the dialogue con-           task into a semantic segmentation problem, a major 
+text need to be inserted to the front of the current       task in computer vision. In particular, their model 
+word. In this way, our solution enjoys a far smaller       generates a word-level matrix, which contains the 
+search space than the generation based approaches.         operations of substitution and insertion, for each 
+   Since our model does not directly take features         original utterance. They adopt a heavy model that 
+from the word-to-word interactions of its output           takes 10 convolution layers in addition to the BERT 
+utterances, this may cause the lack of ﬂuency. To          encoder. None of the existing efforts mention the 
+encourage more ﬂuent outputs, we propose to in-            robustness issue, a critical aspect for the usability 
+ject additional supervisions from two popular met-         of this task.  Besides, they only compare perfor- 
+rics, i.e., sentence-level BLEU (Chen and Cherry,          mances under automatic metrics (e.g., BLEU). We 
+2014) and the perplexity of a pretrained GPT-2             take the ﬁrst step to address this severe robustness 
+(Radford  et  al.,  2019)  model,  using  the  frame-      issue, and we adopt multiple measures for compre- 
+work of “REINFORCE with a baseline” (Williams,             hensive evaluation.  Besides, we propose a novel 
+1992). Sentence-level BLEU is computationally ef-          model based on sequence tagging for solving this 
+ﬁcient, but it requires references and thus may only       task, and our model takes a much smaller search 
+provide domain-speciﬁc knowledge.  Conversely,             space than previous models. 
+the perplexity by GPT-2 is reference-free, giving 
+more guidance on open-domain scenarios beneﬁt-                Sequence tagging for text generation         Given 
+ing from the large-scale pretraining.                      the intrinsic nature of typical text-generation prob- 
+   Experiments on two dialogue rewriting bench-            lems (e.g., machine translation), i.e. (1) the num- 
+marks show that our model can give huge improve-           ber of predictions cannot be determined by inputs, 
+ments  (14.6  in  BLEU4  score  and  18.9  percent         and (2) the candidate space for each prediction is 
+of exact match) over the current state-of-the-art          usually very large, sequence tagging is not com- 
+model  for  cross-dataset  evaluation.    More  anal-      monly adopted on text-generation tasks. Recently, 
+ysis  shows  that  the  outputs  of  our  model  keep      Malmi et al. (2019) proposed a model based on 
+more semantic information from the inputs.  Our            sequence tagging for sentence fusion and sentence 
+code  is  available  at  https://github.com/               splitting, and they show that their model outper- 
+freesunshine0316/RaST-plus.                                forms a vanilla sequence-to-sequence baseline. In 
+                                                           particular, their model can decide whether to keep 
+2    Related Work                                          or delete each input word and what phrase needs 
+                                                           to be inserted in front of it. As a result, they have 
+Initial  efforts  (Su  et  al.,  2019; Elgohary  et  al.,  to extract a large phrase table from the training 
+2019) treat dialogue utterance rewriting as a stan-        data, causing inevitable computation for choosing 
+                                                      4914 
+﻿phrases from the table. Their approach also faces                                5    06   3  41    Ҙ 
+                                                                   Dialogue     Shanghai recently weather how  ? 
+the issue on unseen cases where their phrase table                  Context      06   27	   
+   8    ̶  
+has limited coverage. Though we also convert our                                 recently often cloudy raining . 
+original problem into a multi-task tagging problem, 
+
+                                                                                        5     9       27    8        ̶ 
+we predict what span to be inserted, avoiding the                  Reference     <start> Shanghai winter is often  cloudy  raining  .   
+issues caused by using a phrase table.             Besides, 
+we  study  injecting  richer  supervision  signals  to 
+                                                                                        9        1     ̶ 
+                                                                     Input       <start>                         
+improve the ﬂuency of outputs, which is a com-                                          winter   is   like this . 
+mon issue for tagging based approaches on text                      Deletion              0      0      1      0 
+generation,  as they do not directly model word-                   Insertion            [1, 1] [-1, -1] [7, 9] [-1, -1] 
+to-word  dependencies.         Finally,  we  are  the  ﬁrst 
+                                                                  Figure 1:   An example of annotating the deletion and 
+to apply sequence tagging on dialogue rewriting, 
+                                                                  insertion tags based on the word alignment between the 
+showing much better performances than those of                    input and reference utterances. 
+BERT-based strong baselines. 
+                                                                  4    RA ST: Rewriting as Sequence Tagging 
+3    Baseline: TRANS -PG+BERT 
+                                                                  In  this  section,  we  describe  how  to  convert  the 
+Our baseline consists of a BERT (Devlin et al., 
+2019) encoder and a Transformer (Vaswani et al.,                  dialogue rewriting task into a multi-task sequence 
+2017) decoder with a copy mechanism. Given input                  tagging problem. 
+
+tokens X  = (x  ; : : : ; x1 N ) that is the concatenation 
+                                                                  Task description         Our analysis shows that dia- 
+of the current dialogue context c = (u  ; : : : ; u1    i−1) 
+                                                                  logue rewriting mainly handles two linguistic phe- 
+and the latest utterance u , the BERT encoder isi 
+                                                                  nomena:     coreference and omission.           To recover 
+ﬁrstly adopted to represent the input with contextu- 
+                                                                  a coreference, it has to replace a pronoun in the 
+alized embeddings: 
+                                                                  current utterance with the phrase it refers to in the 
+    E = e  ; : : : ; e    = BERT(x  ; : : : ; x     ).    (1)     dialogue context. To recall an omission, it needs to 
+             1         N                1        N 
+
+Next, the Transformer decoder with copy mech-                     insert the corresponding phrase into the omission 
+anism is adopted to generate a rewriting output                   position. Accordingly, we cast the dialogue rewrit- 
+u0  = (y  ; : : : ; y ) one token at a time:                      ing as a sequence tagging task by introducing two 
+          1        M 
+                                                                  types of tags for each word xn : 
+    p (y  jy   ; X) = θ pvocab  + (1 − θ )pattn           (2) 
+        t   <t           t  t                t   t 
+          pattn ; st  = TransDecoder(y<t ; E)             (3)         •  Deletion 2 f0; 1g: the word xn  is deleted (i.e. 
+           t 
+            pvocab  = Softmax(Linear (s ))                (4)           1) or not (i.e. 0); 
+              t                               t 
+
+where TransDecoder is the Transformer decoder                         •  Insertion :[start, end]:    a phrase ranging the 
+that returns the attention probability distribution                     span [start, end] in the dialogue context is 
+pattn  over the encoder states E and the latest de- 
+  t                                                                     inserted in front of the word xn . If no phrase 
+coder state st  for each step t. Following See et al.                   is inserted, the span is [-1, -1]. 
+(2017), the generation probability θt  for timestep 
+t  is  calculated  from  the  weighted  sum  for  the             Recovering a coreference corresponds to the oper- 
+encoder-decoder cross attention distribution and                  ation {Deletion:1, Insertion:[start, end]}, and re- 
+the encoder hidden states.                                        calling an omission corresponds to the operation 
+          θt  = σ (w|     X      (pattn [n] · en ))       (5)     {Deletion:0, Insertion:[start, end]}, where [start, 
+
+                                    t 
+                        n2[1::N]                                  end] denotes the corresponding phrase in the di- 
+                                                                  alogue context.  For the other words without any 
+where w represents the model parameter.  In this 
+                                                                  change, the operation is {Deletion:0, Insertion:[-1, 
+way,   the  copy  mechanism  encourages  copying 
+                                                                  -1]}. Figure 1 shows an example, where the word 
+words from the input tokens. The TRANS -PG base- 
+                                                                  “这7 (like this)” corresponds to a coreference, and 
+line is trained with standard cross-entropy loss: 
+                                                                  the word “‹) (winter)” corresponds to an omis- 
+        L      = −     X      log p (y  jy   ; X; θ)      (6)     sion in front of it.1 
+
+          gen                          t  <t 
+
+                     t2[1::M]                                         1 
+                                                                       We use word-based annotations for easier visualization, 
+where θ represents all model parameters.                          while character-based annotations are adopted in reality. 
+                                                             4915 
+﻿                   Predicted Sequence 
+
+                                  Realize 
+
+Constructing annotated data            The gold tags for                      Deletion     Insertion Start Insertion End 
+dialogue utterance rewriting are not naturally avail- 
+able. In response to this problem, we construct the             Output   
+                                                                 Layer 
+annotated data based on the alignment between the 
+                         …         … 
+input and reference utterances.         Speciﬁcally, we 
+employ the longest common sub-sequence (LCS)2                                             …            … 
+
+algorithm to generate the word alignments between 
+                            BERT 
+the input utterance ui and the reference utterance u0 
+                                                          i                                    BERT 
+for each instance (the black lines in Figure 1). The 
+                         …         … 
+LCS algorithm is based on dynamic programming,                    Input   x1       x2           xi          xN−1       xN 
+                                                        0 
+which takes a time complexity of O(ju  j × ju  j).i 
+                                                        i 
+               x1    x2       xi      xN−1    xN                Figure 2: Our model architecture. For fair comparison, 
+For the words in the reference utterance that are 
+                                                                it takes the same encoder architecture as the baseline. 
+not aligned, we search them from the dialogue con- 
+text and obtain their span (e.g. the words in color                  (i.e.  “这7  (like this)”).  Accordingly, we as- 
+highlighting).                                                        sign  the  left-most  deleted  word  “这 7  (like 
+   Given  the  aligned  instance,  we  construct  the                this)” the tags {Deletion:1, Insertion:[7, 9]} 
+annotation tags by traversing the alignments in a                    (i.e. replacement), and assign the current word 
+left-to-right manner and comparing each alignment                    “ 。 (.)”  the tags {Deletion:0, Insertion:[-1, - 
+with its preceding one3 under the following rules:                   1]} (i.e. no change). If there exist more than 
+
+                                                                     one deleted words, we assign the other words 
+R1.  If the two alignments are adjacent in both ut- 
+                                                                     beyond the left-most deleted word the tags 
+      terances (e.g. “1/ (is)”), there is no change 
+                                                                     {Deletion:1, Insertion:[-1, -1]} (i.e. deletion). 
+      for the current word, which is assigned the 
+      tags {Deletion:0, Insertion:[-1, -1]}.                      Both  rules  #2  and  #4  require  ﬁnding  phrases 
+
+                                                                from the dialogue context, as highlighted in color 
+R2.  If the two alignments are only adjacent in the 
+                                                                in Figure  1.   If there are multiple candidates in 
+      input  utterance  (e.g.    “‹)     (winter)”),  this 
+                                                                the dialogue context,  we choose the one that is 
+      generally corresponds to an        omission .  We 
+                                                                closest to the input utterance to avoid long-range 
+      insert the reference words between the two 
+                                                                dependency.      If  no  candidate  can  be  found,  we 
+      alignments (i.e.  “上w  (Shanghai)”) in front 
+                                                                consider such instances cannot be covered by our 
+      of the current input word.  Accordingly, we 
+                                                                approach.    In the REWRITE        and RESTORATION 
+      assign the current word “‹)  (winter)” the 
+                                                                datasets used in this work, we respectively found 
+      tags {Deletion:0, Insertion:[1, 1]}. 
+                                                                that 6.0% and 6.5% instances are not covered, and 
+                                                                deleted them from the datasets. 
+R3.  If the two alignments are only adjacent in the 
+      reference utterance, we simply delete the input 
+                                                                5   Approach 
+      words between the two alignments, and assign 
+      them the tags {Deletion:1, Insertion:[-1, -1]}.           5.1   Model Architecture 
+      This situation is rare in the task of dialogue 
+      utterance rewriting.                                      Figure 2 shows the architecture of our model. For 
+                                                                a fair comparison, it takes the same BERT-based 
+R4.  If the two alignments are not adjacent in ei-              encoder (Equation 1) as the baseline to represent 
+      ther utterance (e.g.     “ 。 (.)”), this generally        each input. For simplicity, we directly apply clas- 
+      corresponds to a coreference that requires a              siﬁers to predict the corresponding tags for each 
+       replacement . We ﬁrst delete the input words             input word.     In particular,  to determine whether 
+      between the two alignments (i.e.  “这7 (like               each word xn  in the current utterance ui  should be 
+      this)”), then insert the corresponding target             kept or deleted, we use a binary classiﬁer: 
+      phrase (i.e. “ˇ8 4) 下Ł (always raining)”) 
+      in front of the left- most deleted input word                 p (dn jX; n) = Softmax(W  ed       n  + b  )d      (7) 
+
+    2 https://en.wikipedia.org/wiki/                           where Wd  and bd  are learnable parameters, dn  is 
+
+Longest_common_subsequence_problem 
+    3We insert a special ﬂag “<start>” at the beginning of both the binary classiﬁcation result, and en  is the BERT 
+utterances for processing the ﬁrst alignment.                   embedding for xn . 
+                                                           4916 
+﻿   Moreover, we cast span prediction as machine                          Dataset             REWRITE       RESTORATION 
+                                                                    Train/dev/test size      18k/1k/1k       194k/5k/5k 
+reading comprehension (MRC) (Rajpurkar et al.,                          No. turns                3                6 
+2016), where a predicted span corresponds to an                   No. con. tokens (µ, σ)   (18.63, 8.50)    (38.36, 11.71) 
+MRC target answer. For each input token xn            2 u ,i 
+                                                                Table 2:  Statistics of two datasets, where “No.     turns” 
+we follow the previous work on MRC to predict 
+                       st                       ed              denotes  number  of  turns  for  each  example,  and  “No. 
+the start position sn     and end position sn      for the      con.  tokens (µ, σ)” denotes the mean and standard de- 
+target span sn , performing separate self-attention             viation for number of tokens in the context. 
+mechanisms for them: 
+
+           p (sst jX; n) = Attn         (E ; e  )       (8)     best tags. Next, the RL objective for sample (c, u ) 
+               n                  start       n                                                                           i 
+               ed                                               is calculated by: 
+           p (sn  jX; n) = Attnend (E ; en )            (9) 
+
+                                                                                g             s                s 
+                                                                  Lrl  = (r (^u  ; u ) − r (^u  ; u )) log p (^u  jX )i i (12) 
+where Attnstart  and Attnend  are the self-attention                            i             i                i 
+layers for predicting the start and end positions 
+                                                                          s       g 
+of a span.  We use the standard additive attention              where u^i   and u^i represents the two candidate sen- 
+mechanism (Bahdanau et al., 2014) to perform the                tences by sampling and greedy “argmax”, respec- 
+attention function.  The probability for the whole              tively.   r (·; ·) is the reward function,  which can 
+span sn  is:                                                    correspond to either sentence-level BLEU or the 
+                                                                perplexity by the GPT-2 model. Finally, we follow 
+     p (sn jX; n) = p (sst jX; n)p (sed jX; n)         (10)     previous work by combining this additional loss 
+                          n             n 
+                                                                with the tagging loss: 
+where sst is no greater than sed . 
+         n                         n 
+   Given an example of (c, u ) pair and X  = [c; u ],                    L = (1 − λ)Ltagging  + λLrl ;                 (13) 
+                                 i                       i 
+the overall loss function for the multi-task sequence 
+labeling is deﬁned as the standard cross-entropy                where the λ is a constant weighting factor that is 
+loss over gold tags:                                            empirically set to 0:5. 
+
+    Ltagging   = −  X       log p (dn jX; n)+                  6    Experiments 
+
+                     xn 2ui                            (11)     We  study  the  robustness  of  our  tagging-based 
+                               log p (sn jX; n)                model on two benchmarks for dialogue rewriting. 
+
+where the terms are deﬁned in Equation 7 and 10.                6.1    Setup 
+
+                                                                Datasets      We conduct experiments on two popu- 
+5.2    Enhancing Fluency with Additional 
+                                                                lar dialogue rewriting datasets: REWRITE (Su et al., 
+       Supervision 
+                                                                2019) and RESTORATION  (Pan et al., 2019). Both 
+By  converting  dialogue  utterance  rewriting  into            datasets are created by ﬁrst crawling multi-turn 
+a sequence tagging task, our model enjoys better                dialogues from popular Chinese social media plat- 
+efﬁciency  and  lower  search  space.        However,  a        forms, before asking human annotators to generate 
+potential side effect is that our outputs may lack              the rewriting result for the last turn of each dialogue. 
+ﬂuency,  because our approach does not directly                 Table 2 lists some statistics of both datasets. In ad- 
+model word-to-word dependencies.                                dition to the difference on data scale (20K vs 204K), 
+   We  explore  sentence-level  BLEU  (Chen  and                it shows additional disparities on other aspects. For 
+Cherry, 2014) and GPT-2 (Radford et al., 2019)                  instance, the number of turns for RESTORATION 
+as additional training signal to improve the ﬂuency             is twice as much as REWRITE , and the dialogue 
+of our generated outputs, adopting the framework                context size for RESTORATION is larger and more 
+of “REINFORCE with a baseline” to inject these                  variant than that of REWRITE .          Besides,  around 
+supervision signals. For more detail, we ﬁrst gener-            40% instances in  RESTORATION  do not require 
+ate two candidate sentences: one is by sampling the             any changes for rewriting, while all instances re- 
+tags at each position of the input utterance accord-            quire rewriting for REWRITE .  These differences 
+ing to the distributions in Equations 7 and 10, the             make transferring between the two datasets a good 
+other is by greedily choosing the model-considered              test bed for evaluating model robustness. 
+                                                           4917 
+﻿         #     Model                     BLEU1      BLEU2      BLEU3       BLEU4       R1     R2     R-L     EM 
+                                             Results on the REWRITE  Test Set 
+          1    TRANS -PG+BERT             88.1       86.5        84.9        82.3     90.2   84.1    91.0   51.3 
+          2    CSRL (Xu et al., 2020)     89.0       87.5        85.6        83.5     89.9   81.5    87.5   47.4 
+          3    RUN  (Liu et al., 2020)    93.5       90.9        88.2        85.5     95.8   90.3    91.3   65.1 
+         4     RA ST                      90.6       90.2        89.3        88.2     94.0   88.9    91.5   64.3 
+          5    RA ST+RL-BLEU              89.9       89.6        88.7        87.7     93.7   88.7    91.2   64.4 
+          6    RA ST+RL-GPT2              89.2       88.8        87.9        86.9     93.5   88.2    90.7   63.0 
+                             Results on the RESTORATION  Test Set (Robustness Examination) 
+         7     TRANS -PG+BERT             65.8       61.4        58.5        55.3     66.9   55.1    69.8    7.4 
+          8    CSRL (Xu et al., 2020)     70.0       66.1        63.2        60.1     67.4   55.9    67.6    8.6 
+          9    RUN  (Liu et al., 2020)    79.3       74.6        70.2        65.7     81.2   69.6    76.5    12.9 
+         10    RA ST                      84.8       83.2        81.4        79.3     82.9   74.1    78.8   24.5 
+         11    RA ST+RL-BLEU              84.4       82.9        81.2        79.1     83.3   74.7    79.3   26.8 
+         12    RA ST+RL-GPT2              85.2       83.8        82.2        80.3     84.3   76.0    80.5   31.8 
+
+                   Table 3: Test results of all comparing models trained on the REWRITE dataset. 
+
+Model settings       We implement the baseline and             6.2    Main Results 
+our model on top of a BERT-base model (Devlin 
+et al., 2019), and we use Adam (Kingma and Ba,                    Training on REWRITE            Table 3 shows the re- 
+2015) as the optimizer,  setting the learning rate             sults when all comparing models are trained on 
+to 3e−5   as determined by a development experi-               the REWRITE dataset, before evaluating on the in- 
+                                                               domain REWRITE  and the RESTORATION test data 
+ment.    For the reinforcement learning stage,  we 
+                                                               for robustness examination. On the REWRITE test 
+respectively use the sentence-level BLEU score 
+with “Smoothing 3” (Chen and Cherry, 2014) or                  set, our tagging-based models (Rows 4-6) are much 
+the  perplexity  score  based  on  a  Chinese  GPT-2           better than the TRANS -PG+BERT baseline, and 
+model trained on massive dialogues (Zhang et al.,              they can get comparable performances with RUN , 
+2020)4  as the reward function.  It is worth noting            the previous state-of-the-art model.  RUN usually 
+that the GPT-2 model is not ﬁne-tuned during the               gets high numbers on BLEU1 without consistent 
+reinforcement learning stage.                                  improvements on higher-order BLEU scores. Our 
+                                                               observation shows that it tends to insert context 
+Comparing models           In addition to the TRANS -          words into wrong places, hurting the number of 
+                                                               matches regarding higher n-gram. 
+PG+BERT baseline,  we compare our approach 
+with   several   state-of-the-art   dialogue    rewriting         Among our tagging-based models, we ﬁnd that 
+models that are also based on BERT. CSRL  (Xu                  injecting additional training signal (Row 5-6) does 
+et al., 2020) leverages additional information on              not help the in-domain performance, which is al- 
+conversational semantic role labeling (CSRL) to                ready very descent for practical use.  The reason 
+enhance BERT representation, extra human efforts               can be that optimizing with external rewards will 
+are required on CSRL annotation. RUN  (Liu et al.,             dilute the main signal: the cross-entropy loss of the 
+2020) treats this problem as semantic segmentation             in-domain training data. This is especially evident 
+by predicting a word-level edit matrix for the input           on RA ST+RL-GPT2, where the perplexity from 
+utterance. For fair comparison, we either run their            an external GPT-2 model may not be fully aligned 
+released model or ask the authors to generate their            with the training data.     Comparatively, sentence- 
+outputs on our data.                                           level BLEU is better consistent with the main signal 
+                                                               than GPT-2, explaining why RA ST+RL-BLEU 
+Evaluation         We use both automatic metrics and           reports  slightly  higher  in-domain  numbers  than 
+human evaluations to compare our proposed model                RA ST+RL-GPT2. Please note that our main focus 
+with other approaches. For the automatic metrics,              is the robustness issue and that slight performance 
+we follow previous work to use BLEU (Papineni                  changes on in-domain data will not affect its prac- 
+et al., 2002), ROUGE (Lin, 2004) and the percent               tical use. Our observation shows that both types of 
+of sentence-level exact match (EM score).                      rewards can improve the ﬂuency of model outputs, 
+                                                               especially on other non-in-domain datasets. 
+   4 https://github.com/yangjianxin1/GPT2-chitchat                When switching from the in-domain REWRITE 
+
+                                                          4918 
+﻿         #    Model                     BLEU1      BLEU2       BLEU3      BLEU4       R1     R2     R-L     EM 
+                                          Results on the RESTORATION  Test Set 
+          1    TRANS -PG+BERT             88.0       87.0        85.9       84.4     90.1    84.5   89.8   49.0 
+         2     CSRL (Xu et al., 2020)     90.6       89.7        88.6       87.2     91.1    85.0   90.0   49.1 
+         3     RUN  (Liu et al., 2020)    92.0       89.1        86.4       83.6     92.1    85.4   89.5   49.3 
+         4     RA ST                      89.7       88.8        87.6       86.1     91.1    84.2   87.8   48.7 
+         5     RA ST+RL-BLEU              90.4       89.6        88.5       87.0     91.2    84.3   87.9   48.8 
+         6     RA ST+RL-GPT2              89.7       88.9        87.7       86.2     90.9    84.0   87.6   47.8 
+                                Results on the REWRITE  Test Set (Robustness Examination) 
+         7     TRANS -PG+BERT             76.6       74.9        73.0       70.8     79.8    70.7   79.7   25.7 
+          8    CSRL (Xu et al., 2020)     75.5       73.8        71.8       69.6     80.0    69.9   79.0   23.2 
+         9     RUN  (Liu et al., 2020)    80.6       76.0        71.1       65.9     84.5    73.6   80.6   27.2 
+         10    RA ST                      81.2       80.0        78.2       75.9     84.9    75.2   81.1   28.5 
+         11    RA ST+RL-BLEU              80.9       79.6        77.8       75.5     84.8    75.1   80.7   29.6 
+         12    RA ST+RL-GPT2              82.4       81.0        79.1       76.7     85.0    74.8   80.8   29.4 
+
+                Table 4: Test results of all comparing models trained on the RESTORATION dataset. 
+
+test set to the non-in-domain RESTORATION  test                  Model                        Win       Tie      Loss 
+                                                                 Ours v.s. Trans-PG+BERT     23.0%     63.2%    13.8% 
+set, all comparing systems (Rows 7-9) get much 
+                                                                 Ours v.s. CSRL              28.4%     57.0%    14.6% 
+worse performances than the in-domain situation,                 Ours v.s. RUN               23.6%     64.0%    12.4% 
+where the drops are 27, 23 and 20 BLEU4 points 
+for TRANS -PG+BERT, CSRL  and RUN , respec-                   Table 5:  Human evaluation on 500 randomly selected 
+tively. Conversely, our models are much more ro-              test samples from RESTORATION .  “Ours” denotes the 
+                                                               RA ST+RL-GPT2 model. 
+bust regarding this change, resulting in large ad- 
+vantages of 14.6 points in BLEU4, 4.0 points in 
+Rough-L and 9.2 points in exact match over RUN , 
+                                                               6.3   Human Evaluation 
+the previous state-of-the-art model. 
+                                                              In addition to these automatic metrics, we also con- 
+                                                               duct a human evaluation for each system pair to fur- 
+   Training  on     RESTORATION               As  shown       ther compare their rewriting quality, and we focus 
+in  Table  4,  we  also  conduct  experiments  in  the         on the robustness examination scenario.          Specif- 
+opposite direction by training all models on the              ically,  we  ﬁrst  train  the  comparing  systems  on 
+RESTORATION  training set to further verify the                REWRITE , before using them to decode 500 ran- 
+above conclusions. Similarly, our models achieve               domly selected test examples from RESTORATION . 
+comparable performances with all comparing sys-               Finally, we ask 3 graders to choose a winner from 
+tems on the in-domain test set, they are more ad-             each pair of rewriting outputs. The evaluation cri- 
+vantageous on the test set for robustness examina-            teria is based on ﬂuency and adequacy, where the 
+tion.  The advantages (10.8 in BLEU4, 2.2 in ex-               adequacy mainly considers two aspects:  1) how 
+act match) are smaller than the previous direction,           much meaning is retained; and 2) how many coref- 
+with the reason being that the RESTORATION train-             erence and omission situations are recovered. All 
+ing set is nearly 11-time larger than the REWRITE              graders agree on 88.8% cases. 
+training set. This shows that our model is less data             As shown in Table 5, the number of winning 
+hunger than the comparing systems,  and please                cases for RA ST+RL-GPT2 is much more than the 
+note that data annotation is usually very costly.             number of losing cases when comparing with any 
+
+   For other interesting facts, the advantage of RUN           other system. This further conﬁrms the effective- 
+on BLEU1 still does not beneﬁt high order situa-              ness of our model.  Many losing cases are due to 
+tions. This is consistent with the situation in Table         the lack of ﬂuency caused by object fronting, while 
+3,  where RUN  tends to insert words into wrong               most of this type of situations are understandable 
+contexts. Comparing the two types of extra signals,           by human. Some examples are discussed in Section 
+sentence-level BLEU is better on the in-domain test            6.5. Our model loses the least number of samples 
+set, while GPT-2 is better on helping the robustness           against RUN , because RUN  also lack ﬂuency due 
+on other datasets.  This is intuitive as our GPT-2            to improper context word insertion (as mentioned 
+model has been pretrained on massive data.                    in Section 6.2). 
+                                                          4919 
+﻿                                           REWRITE  ! RESTORATION             RESTORATION  ! REWRITE 
+                   Model 
+                                           Precision    Recall    F-score     Precision    Recall    F-score 
+                    TRANS -PG+BERT           25.74      24.72      25.22        41.16      36.81      38.86 
+                    CSRL                     24.67      26.13      25.38        40.36      35.97      38.04 
+                    RUN                      26.52      27.62      27.06        41.09      37.78      39.36 
+                    RA ST+RL-GPT2            37.40      36.90      37.15        41.85      39.41      40.59 
+
+ Table 6: Results by comparing the semantic roles of rewriting outputs and references on both transfer scenarios. 
+
+                            Case1                       Case2                                      Case3 
+     Contexts               U1: 我意`很’                   U1: .我~一下西安0F洛的z˛f                         U1: ‘.我考¯思 
+      (Translation)         (I have a lot of complaints) (Can you help me ﬁnd a free ride          (Please help me on IELTS) 
+                                                        from Xi’an to Shangluo) 
+
+                            U2: 有意`保Y                   U2: Œ的                                     U2: ¯思,一y考什H 
+                            (keep it yourself if there’s any) (where is it)                        (What is tested ﬁrst for IELTS) 
+
+     Current utterance      U3: 不想保Y                    U3: 能不能~0                                  U3: 考 ª语J 
+      (Translation)         (don’t want to keep it myself) (can you ﬁnd any)                       (it’s oral test) 
+     Reference              不想保Y意`                      能不能~0西安0F洛的z˛f                             ¯思,一y考 ª语J 
+      (Translation)         (don’t want to keep the     (can you ﬁnd any free ride                 (it’s oral test for IELTS) 
+                            complaints myself)          from Xi’an to Shangluo) 
+
+     TRANS -PG+BERT         不想保Y                        能不能~0F洛的z˛f                                考 ª语考 ª语J 
+      (Translation)         (don’t want to keep to myself) (can you ﬁnd any free ride to Shangluo) (it’s oral test it’s oral test) 
+     RUN                    意`不想意保Y                     能不能~0F洛的z˛f                                ¯思,一y考 ª语J 
+      (Translation)         (the complains, I don’t want to (can you ﬁnd any free ride to Shangluo) (it’s oral test for IELTS) 
+                            meaning keep to myself) 
+
+     RA ST+RL-GPT2          意`不想保Y                      能不能~0西安0F洛的z˛f                             ¯思,一y考 ª语J 
+      (Translation)         (the complains, I don’t want to (can you ﬁnd any free ride             (it’s oral test for IELTS) 
+                            keep to myself)             from Xi’an to Shangluo) 
+
+        Table 7: Case Study, where mistakenly predicted redundant phrases and their translations are in red. 
+
+6.4    Evaluating with Semantic Role Labeling                      (e.g. “意 (meaning)”) into wrong places. This hurts 
+We also compare our model with the baselines re-                   the ﬂuency and high-order BLEU score as men- 
+garding the “semantic corectness” of their rewriting               tioned in Section 6.2. The third example shows the 
+                                                                   situations when the TRANS -PG+BERT baseline 
+outputs, taking semantic role labeling (SRL) as the 
+form of semantics on their outputs. By doing so, we                messes up by word repeating (e.g.  “考 ª语考 ª语 
+can focus on comparing the core meaning, ignoring                  (it’s oral test it’s oral test)”).    This is a common 
+other functional words and phrases.  Speciﬁcally,                  situation for generation-based models, especially 
+we choose a state-of-the-art SRL system (Che et al.,               on unseen data samples.          Conversely,  this situa- 
+2020) to annotate rewriting outputs and references.                tion rarely happens to our model,  as it is based 
+Next, the precision, recall and F1 scores for each                 on sequence tagging. Lastly, the second example 
+system are calculated by comparing the SRL results                 corresponds to the situation of referring to a com- 
+of its outputs with these of the references.                       plex concept (e.g. “西安0F洛的z˛f (a free ride 
+   Table  6  lists  the  performances  on  both  trans-            from Xi’an to Shangluo)”).  For these cases, it is 
+fer (robustness examination) scenarios, where our                  easier for our model to get the correct span. This is 
+model reports consistently higher numbers than all                 because our model directly predicts the span bound- 
+other systems. This indicates that our model also                  aries, thus it has a smaller search space than other 
+makes improvement regarding the core semantic                      previous approaches, like generating the concept 
+meaning. The relative differences on recall, preci-                word by word. 
+
+sion and F1 are also consistent with the differences 
+                                                                   6.6    Evaluation on Uncovered Examples 
+under automatic metrics (Table 3, 4) and human 
+evaluation (Table 5).                                              As mentioned earlier, a few examples may not be 
+                                                                   covered by our model that treats rewriting as se- 
+6.5    Case Study                                                  quence tagging. To get a more comprehensive eval- 
+
+Table 7 gives 3 test examples that indicate the rep-               uation, we further compare the TRANS -PG+BERT 
+resentative situations we ﬁnd. The ﬁrst example il-                baseline and our model on the uncovered test exam- 
+lustrates the cases when RUN inserts context words                 ples of both REWRITE and RESTORATION datasets. 
+                                                              4920 
+﻿       Model                BLEU4      R-L    EM 
+                                                            Boxing  Chen  and  Colin  Cherry.  2014.   A  systematic 
+       TRANS -PG+BERT         56.6     67.6   0.6 
+                                                               comparison  of  smoothing  techniques  for  sentence- 
+       RA ST+RL-GPT2          56.4     70.7   0.0 
+                                                               level bleu.  In Proceedings of the Ninth Workshop 
+Table 8:  Results on the combination of the uncovered          on Statistical Machine Translation, pages 362–367. 
+
+test examples from both datasets.                           Jianpeng  Cheng,   Devang  Agrawal,    Héctor  Martínez 
+                                                               Alonso,   Shruti  Bhargava,  Joris  Driesen, Federico 
+                                                               Flego,  Dain   Kaplan,  Dimitri  Kartsaklis,  Lin  Li, 
+Table 8 compares their performances on the trans-              Dhivya Piraviperumal, et al. 2020.    Conversational 
+                                                               semantic   parsing  for  dialog state  tracking.   In 
+fer scenario.    Comparing with the baseline,  our             Proceedings  of  the  2020  Conference  on  Empirical 
+model is comparable on precision (indicated by                 Methods in Natural Language Processing (EMNLP), 
+BLEU4) and is better at content recall (indicated              pages 8107–8117. 
+by Rough-L). Regarding EM, our model achieves 
+                                                            Eunsol Choi, He He, Mohit Iyyer, Mark Yatskar, Wen- 
+none, because all testing examples are not covered             tau Yih, Yejin Choi, Percy Liang, and Luke Zettle- 
+by our model. On the other hand, the EM score for              moyer. 2018.  Quac: Question answering in context. 
+the baseline is also close to 0.0. Our investigation           In Proceedings of the 2018 Conference on Empiri- 
+ﬁnds that most of these examples are very challeng-            cal Methods in Natural Language Processing, pages 
+                                                               2174–2184. 
+ing, we list some examples in the Appendix. 
+                                                            Jacob   Devlin,  Ming-Wei    Chang,   Kenton   Lee,  and 
+7    Conclusion                                                Kristina Toutanova. 2019. Bert: Pre-training of deep 
+                                                               bidirectional transformers for language understand- 
+In this paper, we addressed the robustness issue               ing. In NAACL . 
+of dialogue utterance rewriting, which is crucial 
+                                                            Ahmed    Elgohary,   Denis  Peskov,  and  Jordan   Boyd- 
+for its usability on real applications. We proposed            Graber.  2019.   Can  you  unpack  that?  learning  to 
+a novel tagging-based approach that results in a               rewrite questions-in-context.  In Proceedings of the 
+signiﬁcantly smaller search space than the existing            2019  Conference  on  Empirical  Methods  in  Natu- 
+                                                               ral Language Processing and the 9th International 
+methods on this task, and we introduced additional 
+                                                               Joint Conference on Natural Language Processing 
+supervision (e.g. by GPT-2) to improve the ﬂuency              (EMNLP-IJCNLP), pages 5920–5926. 
+of  model  outputs.    Experiments  with  automatic 
+metrics, human evaluation and semantic matching             Mihail Eric, Rahul Goel, Shachi Paul, Abhishek Sethi, 
+                                                               Sanchit  Agarwal,    Shuyang   Gao,  Adarsh   Kumar, 
+show that our model is much more robust than the 
+                                                               Anuj Goyal, Peter Ku, and Dilek Hakkani-Tur. 2020. 
+previous state-of-the-art system without sacriﬁcing            Multiwoz  2.1:   A  consolidated  multi-domain  dia- 
+its in-domain performances.                                    logue dataset with state corrections and state track- 
+   Future  work  includes  evaluating  this  tagging           ing baselines.  In Proceedings of the 12th Language 
+                                                               Resources  and  Evaluation  Conference,  pages  422– 
+framework on other English benchmarks, such as                 428. 
+SMCalFlow (Andreas et al., 2020) and TreeDST 
+(Cheng et al., 2020).                                       Jiatao  Gu,  Zhengdong  Lu,  Hang  Li,  and  Victor  O.K. 
+                                                               Li.  2016.    Incorporating  copying  mechanism     in 
+                                                               sequence-to-sequence  learning.    In Proceedings  of 
+                                                               the 54th Annual Meeting of the Association for Com- 
+References 
+                                                               putational  Linguistics (Volume   1:   Long  Papers) , 
+                                                               pages 1631–1640. 
+Jacob  Andreas,   John  Bufe,  David   Burkett, Charles 
+   Chen,  Josh  Clausman,  Jean  Crawford,  Kate  Crim, 
+                                                             Caglar  Gulcehre,   Sungjin  Ahn,   Ramesh    Nallapati, 
+   Jordan DeLoach,  Leah Dorner,  Jason Eisner,  et al. 
+                                                               Bowen Zhou,  and Yoshua Bengio. 2016.        Pointing 
+   2020.  Task-oriented dialogue as dataﬂow synthesis.         the unknown words.  In Proceedings of the 54th An- 
+   Transactions  of  the  Association  for  Computational      nual Meeting of the Association for Computational 
+   Linguistics, 8:556–571.                                     Linguistics  (Volume  1:  Long  Papers),  pages  140– 
+
+                                                               149. 
+Dzmitry Bahdanau, Kyunghyun Cho, and Yoshua Ben- 
+   gio.  2014.  Neural  machine  translation  by  jointly   Mengzuo  Huang,  Feng  Li,  Wuhe  Zou,  and  Weidong 
+   learning  to align  and  translate.   arXiv  preprint       Zhang.   2021.    Sarg:   A  novel  semi  autoregres- 
+   arXiv:1409.0473.                                            sive  generator  for  multi-turn  incomplete  utterance 
+                                                               restoration. AAAI . 
+Wanxiang Che, Yunlong Feng, Libo Qin, and Ting Liu. 
+   2020. N-ltp: A open-source neural chinese language       Diederick P Kingma and Jimmy Ba. 2015.         Adam:  A 
+   technology platform with pretrained models.    arXiv        method for stochastic optimization. In International 
+   preprint arXiv:2009.11616 .                                 Conference on Learning Representations. 
+                                                        4921 
+﻿Yanran Li, Hui Su, Xiaoyu Shen, Wenjie Li, Ziqiang           Hui Su, Xiaoyu Shen, Rongzhi Zhang, Fei Sun, Peng- 
+   Cao, and Shuzi Niu. 2017. Dailydialog: A manually            wei Hu,  Cheng Niu,  and Jie Zhou. 2019.      Improv- 
+   labelled multi-turn dialogue dataset. In Proceedings         ing  multi-turn  dialogue  modelling   with  utterance 
+   of the Eighth International Joint Conference on Nat-         ReWriter.   In Proceedings of the 57th Annual Meet- 
+   ural Language Processing, IJCNLP 2017, Volume 1:             ing of the Association for Computational Linguistics, 
+   Long Papers.                                                 pages 22–31, Florence, Italy. 
+
+Chin-Yew Lin. 2004.  Rouge: A package for automatic           Kai Sun, Dian Yu, Jianshu Chen, Dong Yu, Yejin Choi, 
+   evaluation  of  summaries.    In  Text  summarization        and Claire Cardie. 2019. DREAM: A challenge data 
+   branches out, pages 74–81.                                   set and models for dialogue-based reading compre- 
+                                                                hension.   Transactions of the Association for Com- 
+Qian Liu, Bei Chen, Jian-Guang Lou, Bin Zhou, and               putational Linguistics , 7:217–231. 
+   Dongmei Zhang. 2020. Incomplete utterance rewrit- 
+   ing as semantic segmentation. In Proceedings of the       Ashish  Vaswani,  Noam  Shazeer,  Niki  Parmar,  Jakob 
+   2020 Conference on Empirical Methods in Natural              Uszkoreit,  Llion  Jones,  Aidan  N  Gomez,    Łukasz 
+   Language Processing.                                         Kaiser, and Illia Polosukhin. 2017.    Attention is all 
+                                                                you need.  Advances in neural information process- 
+Eric  Malmi,  Sebastian  Krause,  Sascha  Rothe,  Daniil 
+                                                                ing systems, 30:5998–6008. 
+   Mirylenka,  and  Aliaksei  Severyn.  2019.    Encode, 
+   tag, realize: High-precision text editing. In Proceed-    Ronald J Williams. 1992.     Simple statistical gradient- 
+   ings of the 2019 Conference on Empirical Methods             following   algorithms   for connectionist   reinforce- 
+   in Natural Language Processing and the 9th Inter-            ment learning. Machine learning, 8(3-4):229–256. 
+   national Joint Conference on Natural Language Pro- 
+   cessing (EMNLP-IJCNLP), pages 5057–5068.                   Sam    Wiseman     and   Alexander    M    Rush.   2016. 
+                                                                Sequence-to-sequence      learning   as  beam-search 
+Zhufeng  Pan,  Kun  Bai,  Yan  Wang,  Lianqiang  Zhou,          optimization.   In Proceedings  of  the  2016  Confer- 
+   and Xiaojiang Liu. 2019.    Improving open-domain            ence  on  Empirical  Methods  in  Natural  Language 
+   dialogue  systems  via  multi-turn  incomplete  utter-       Processing, pages 1296–1306. 
+   ance restoration.  In Proceedings of the 2019 Con- 
+  ference on Empirical Methods in Natural Language           Wenquan Wu,  Zhen Guo,  Xiangyang Zhou,  Hua Wu, 
+   Processing  and  the  9th  International  Joint  Confer-     Xiyuan Zhang, Rongzhong Lian, and Haifeng Wang. 
+   ence  on  Natural   Language   Processing   (EMNLP-          2019.   Proactive human-machine conversation with 
+   IJCNLP), pages 1824–1833, Hong Kong, China.                  explicit  conversation  goal.  In  Proceedings  of  the 
+                                                                57th Annual Meeting of the Association for Compu- 
+Kishore Papineni, Salim Roukos, Todd Ward, and Wei- 
+                                                                tational Linguistics, pages 3794–3804. 
+   Jing Zhu. 2002.  Bleu:  a method for automatic eval- 
+   uation of machine translation. In Proceedings of the       Kun   Xu,  Haochen    Tan,   Linfeng   Song,   Han   Wu, 
+   40th annual meeting of the Association for Compu-            Haisong  Zhang,  Linqi  Song,  and  Dong  Yu.  2020. 
+   tational Linguistics, pages 311–318.                         Semantic  role  labeling  guided  multi-turn  dialogue 
+
+Alec Radford, Jeffrey Wu, Rewon Child, David Luan,              rewriter.  In Proceedings of the 2020 Conference on 
+   Dario Amodei, and Ilya Sutskever. 2019.  Language            Empirical Methods in Natural Language Processing 
+   models are unsupervised multitask learners.  OpenAI          (EMNLP), pages 6632–6639. 
+
+   blog, 1(8):9. 
+                                                              Kun Xu, Han Wu, Linfeng Song, Haisong Zhang, Linqi 
+Pranav Rajpurkar, Jian Zhang, Konstantin Lopyrev, and           Song,  and Dong Yu. 2021.      Conversational seman- 
+   Percy Liang. 2016.   Squad:  100,000+ questions for          tic role labeling. IEEE/ACM Transactions on Audio, 
+   machine comprehension of text.     In Proceedings of         Speech, and Language Processing. 
+   the 2016 Conference on Empirical Methods in Natu- 
+   ral Language Processing.                                  Dian Yu, Kai Sun, Claire Cardie, and Dong Yu. 2020. 
+                                                                Dialogue-based relation extraction.    In Proceedings 
+Siva Reddy, Danqi Chen, and Christopher D Manning.              of  the  58th  Annual  Meeting  of  the  Association  for 
+   2019.  Coqa:  A conversational question answering            Computational Linguistics, pages 4927–4940. 
+   challenge.  Transactions of the Association for Com- 
+   putational Linguistics , 7:249–266.                       Jiali Zeng, Yongjing Yin, Yang Liu, Yubin Ge, and Jin- 
+                                                                song Su. 2021.    Domain adaptive meta-learning for 
+Abigail  See,  Peter  J Liu,  and  Christopher   D  Man-        dialogue state tracking. IEEE/ACM Transactions on 
+   ning.  2017.    Get  to  the  point:  Summarization          Audio, Speech, and Language Processing . 
+   with  pointer-generator  networks.    arXiv   preprint 
+   arXiv:1704.04368.                                          Saizheng Zhang,  Emily Dinan,  Jack Urbanek,  Arthur 
+                                                                Szlam, Douwe Kiela, and Jason Weston. 2018.  Per- 
+Linfeng Song, Chunlei Xin, Shaopeng Lai, Ante Wang,             sonalizing  dialogue  agents:  I  have  a  dog,  do  you 
+   Jinsong  Su,  and  Kun  Xu.  2021.   CASA:  Conver-          have  pets  too?    In  Proceedings  of  the  56th  An- 
+   sational  aspect  sentiment  analysisfor  dialogue  un-      nual Meeting of the Association for Computational 
+   derstanding.   Journal  of  Artiﬁcial  Intelligence  Re-     Linguistics (Volume 1:    Long Papers),  pages 2204– 
+   search.                                                      2213. 
+                                                         4922 
+﻿Yizhe Zhang, Siqi Sun, Michel Galley, Yen-Chun Chen, 
+   Chris Brockett, Xiang Gao, Jianfeng Gao, Jingjing 
+   Liu,  and  Bill  Dolan.  2020.   DIALOGPT  :  Large- 
+   scale  generative  pre-training  for  conversational  re- 
+   sponse generation.    In Proceedings of the 58th An- 
+   nual Meeting of the Association for Computational 
+   Linguistics:   System   Demonstrations,     pages   270– 
+   278. 
+
+Hao Zhou, Chujie Zheng, Kaili Huang, Minlie Huang, 
+   and  Xiaoyan    Zhu.   2020.    KdConv:     A   Chinese 
+   multi-domain  dialogue  dataset  towards  multi-turn 
+   knowledge-driven conversation.       In Proceedings of 
+   the 58th Annual Meeting of the Association for Com- 
+   putational Linguistics , pages 7098–7108, Online. 
+
+Kun Zhou,  Kai Zhang,  Yu Wu,  Shujie Liu,  and Jing- 
+   song Yu. 2019.    Unsupervised context rewriting for 
+   open  domain  conversation.     In Proceedings  of  the 
+   2019  Conference  on  Empirical  Methods  in  Natu- 
+   ral Language Processing and the 9th International 
+   Joint Conference on Natural Language Processing 
+   (EMNLP-IJCNLP), pages 1834–1844. 
+
+                                                           4923 
+﻿A     Examples for Uncovered Cases 
+
+  #1 
+  Contexts                U1: Aj0球有看吗 
+  (Translation)           (Have you seen “The Wandering Earth”) 
+                          U2: ;感觉Aj0球写成短˙j9了*精i了 
+
+                          (I ﬁll that it’s a waste to make a short ﬁlm out of “The Wandering Earth”, the novel is awesome) 
+
+  Current utterance       U3: v实导演j辑H有$小时J 
+  (Translation)           (In fact the director’s cut version is 2.5 hour long) 
+  Reference               v实导演j辑H 的Aj0球有$小时J 
+  (Translation)           (In fact the director’s cut version of “The Wandering Earth” is 2.5 hour long) 
+  TRANS -PG+BERT          v实导演j辑H有$小时J 
+  (Translation)           (In fact the director’s cut version is 2.5 hour long) 
+  RA ST+RL-GPT2           v实Aj0球导演j辑H有$小时J 
+  (Translation)           (In fact the director’s cut version of “The Wandering Earth” is 2.5 hour long) 
+  #2 
+  Contexts                U1: 有 图有真ł征7¸ 
+  (Translation)           (Seeking for boyfriend. I’m with my real personal photographs) 
+                          U2: 上盘真łH 
+  (Translation)           (Upload your photographs ﬁrst) 
+                          U3: 4ˇ1/ 
+  (Translation)           (See my proﬁle photo) 
+                          U4: 看不清 
+  (Translation)           (It’s unclear) 
+  Current Utterance       U5: £¿ H办 
+  (Translation)           (What can I do) 
+  Reference               4ˇ看不清£¿ H办 
+  (Translation)           (What can I do if it’s unclear) 
+  TRANS -PG+BERT          ˇ看不清7¸¿ 
+  (Translation)           (No translation available as its semantic meaning is unclear.) 
+  RA ST+RL-GPT2           ¿ H办 
+  (Translation)           (What can I do) 
+  #3 
+  Contexts                U1: 一*”的dU 
+  (Translation)           (A person’s loneliness) 
+                          U2: 一*”吃m看f写Æ0处pp\\ 
+  (Translation)           (I’m single and everyday I taste cuisine, read books, write letters, and travel around) 
+                          U3: 这_*悠闲了„我还/有cˇ事要考Q的 
+  (Translation)           (You are so relaxed, I’d do something regular) 
+                          U4: 我这/写的文z了„d了上班1这些 
+  (Translation)           (I described that in an artistic way, I have a regular job) 
+  Current Utterance       U5: £‘ 日P˙得_不错哦 
+  (Translation)           (You have a very good life) 
+  Reference               d了上班1看f写Æ£‘ 日P˙得_不错哦 
+  (Translation)           (You have a very good life, if you have time to read and write after work) 
+  TRANS -PG+BERT          £‘的ddUUP˙得_不错哦 
+  (Translation)           (You have a very good and lonely life) 
+  RA ST+RL-GPT2           £‘ 日P˙得_不错哦 
+  (Translation)           (You have a very good life) 
+
+    Table 9: Case study for the uncovered examples. 
+
+                                                               4924 

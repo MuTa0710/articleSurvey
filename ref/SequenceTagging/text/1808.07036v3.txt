@@ -1,0 +1,736 @@
+﻿                                              QuAC : Question Answering in Context 
+
+                             Eunsol ChoiF~             He HeF}           Mohit IyyerF|y              Mark YatskarFy 
+                            Wen-tau Yihy           Yejin Choi~y          Percy Liang}           Luke Zettlemoyer~ 
+
+                              Allen Institute for Artiﬁcial Intelligencey              University of Washington~ 
+                                                Stanford University}            UMass Amherst| 
+
+                                          feunsol,yejin,lszg@cs.washington.edu 
+                                                fhehe,pliangg@cs.stanford.edu 
+                                          fmohiti,marky,scottyihg@allenai.org 
+
+                                      Abstract 
+                                                                                   Section:      Daffy Duck, Origin & History 
+
+                                                                               STUDENT:    What is the origin of Daffy Duck? 
+                   We   present  QuAC,    a  dataset  for Question             TEACHER :    ,!  ﬁrst appeared in Porky’s Duck Hunt 
+8                  Answering     in  Context   that  contains   14K            STUDENT:    What was he like in that episode? 
+1 
+0                  information-seeking QA dialogs (100K ques-                  TEACHER :    ,!   assertive, unrestrained, combative 
+2                  tions in total).  The dialogs involve two crowd             STUDENT:    Was he the star? 
+                                                                                             ¯ 
+                   workers:  (1) a student who poses a sequence                TEACHER :    ,!   No, barely more than an unnamed 
+ g                                                                                   bit player in this short 
+                   of freeform questions to learn as much as pos- 
+ u                                                                             STUDENT:    Who was the star? 
+A                  sible  about  a  hidden  Wikipedia  text,  and  (2)         TEACHER :     ,6! No answer 
+                   a teacher who answers the questions by pro-                 STUDENT:    Did  he  change  a  lot  from  that  ﬁrst 
+8                  viding short excerpts from the text.  QuAC in-                    episode in future episodes? 
+2                  troduces challenges not found in existing ma-               TEACHER :     ,!  Yes, the only aspects of the char- 
+]                  chine  comprehension  datasets:     its  questions                acter that have remained consistent (...) are his 
+L                  are often more open-ended, unanswerable, or                       voice characterization by Mel Blanc 
+C                  only meaningful within the dialog context, as               STUDENT:    How has he changed? 
+   .                                                                           TEACHER :     ,!  Daffy was less anthropomorphic 
+                   we  show  in  a  detailed  qualitative  evaluation. 
+ s                                                                             STUDENT:    In what other ways did he change? 
+ c                 We  also  report  results  for  a  number  of  ref-         TEACHER :     ,!  Daffy’s slobbery, exaggerated lisp 
+[                  erence  models,  including  a  recently  state-of-                (...) is barely noticeable in the early cartoons. 
+      
+3                  the-art reading comprehension architecture ex-              STUDENT:    Why did they add the lisp? 
+ v                 tended   to model   dialog  context.    Our  best           TEACHER :     ,!  One often-repeated “ofﬁcial” story 
+                                                                                     is  that  it  was  modeled  after  producer  Leon 
+6                  model underperforms humans by 20 F1, sug- 
+3                  gesting  that  there  is  signiﬁcant  room  for  fu-              Schlesinger’s tendency to lisp. 
+0                                                                              STUDENT:    Is there an “unofﬁcial” story? 
+7                  ture work on this data.  Dataset, baseline, and             TEACHER :     ,!   Yes, Mel Blanc (...) contradicts 
+0                  leaderboard available at http://quac.ai.                          that conventional belief 
+   . 
+8                                                                                    : : : 
+0 
+8              1   Introduction                                              Figure 1:   An example dialog about a Wikipedia sec- 
+1                                                                            tion.  The student,  who does not see the section text, 
+ :            In   information-seeking      dialog,   students   repeat-      asks questions.  The teacher provides a response in the 
+ v 
+i             edly ask teachers questions to learn about a topic             form of a text span (or   No answer ), optionally yes or 
+X              of  interest  (Stede  and  Schlangen,  2004).      Mod-       no ( Yes  / No ), and encouragement about continuing a 
+ r                                                                                                                        ¯ 
+ a            eling   such   conversations    is challenging,    as  the     line of questioning (should,   ,! , could   ,! , or should 
+              questions can be highly context-dependent, ellip-              not  ,6!  ask a follow-up question). 
+
+              tical, and even unanswerable.  To enable learning 
+              from rich information-seeking dialog, we present               Wikipedia page), which only the teacher can ac- 
+               QuAC (henceforth           ), a large-scale dataset for       cess.  Given just the section’s heading, “Origin & 
+               Question Answering in Context that contains 14K               History”, the student aims to learn as much as pos- 
+              crowdsourced QA dialogs (100K total QA pairs).1                 sible about its contents by asking questions.        The 
+
+                 Figure 1 shows an example              dialog. The in-      teacher answers these questions with spans from 
+              teraction is student driven and centered around a 
+                                                                             the evidence text, as in existing reading compre- 
+               short evidence text (a section from Daffy Duck’s              hension tasks (Rajpurkar et al., 2016).         Addition- 
+
+                  1We use “dialog” to refer to a sequence of QA pairs.        ally, the teacher uses dialog acts to provide the stu- 
+                   F Authors contributed equally.                            dent with feedback (e.g.,  “ask a follow up ques- 
+﻿               Dataset                  Multi      Text-      Dialog       Simple      Unanswerable      Asker Can’t 
+                                         turn      based       Acts      Evaluation      Questions      See Evidence 
+
+                  QuAC                    4         4           4            4               4                4 
+
+      CoQA (Reddy et al., 2018)           4         4           7            4               4                7 
+       CSQA (Saha et al., 2018)           4          7          7             7              4                7 
+   CQA (Talmor and Berant, 2018)          4         4           7            4               7                4 
+       SQA (Iyyer et al., 2017)           4          7          7            4               7                7 
+  NarrativeQA (Kocisky et al., 2017)´     7         4           7             7              7                4 
+     TriviaQA (Joshi et al., 2017)        7         4           7            4               7                4 
+  SQuAD 2.0 (Rajpurkar et al., 2018)      7         4           7            4               4                7 
+   MS Marco (Nguyen et al., 2016)         7         4           7             7              4                4 
+   NewsQA (Trischler et al., 2016)        7         4           7            4               4                4 
+
+                  Table 1: Comparison of the QUAC dataset to other question answering datasets. 
+
+tion”), which makes the dialogs more productive.                                      Train    Dev.     Test   Overall 
+   We   collect  the  dataset   in  an  interactive   set- 
+                                                                questions           83,568    7,354   7,353     98,407 
+ting  where  two  crowd  workers  play  the  roles  of          dialogs             11,567    1,000    1,002    13,594 
+teacher and student.  To encourage natural and di-              unique sections      6,843    1,000    1,002     8,854 
+verse questions, we do not follow previous dialog-              tokens / section     396.8    440.0   445.8      401.0 
+style QA datasets that semi-automatically generate              tokens / question       6.5     6.5      6.5       6.5 
+                                                                tokens / answer        15.1    12.3     12.3      14.6 
+questions (Talmor and Berant, 2018; Saha et al.,                questions / dialog      7.2     7.4      7.3       7.2 
+2018).   Furthermore,  unlike QA datasets such as                % yes/no              26.4    22.1     23.4      25.8 
+SQuAD and CoQA (Reddy et al., 2018), students                    % unanswerable        20.2    20.2     20.1      20.2 
+
+in        do  not  know  the  answers  to  their  ques- 
+tions prior to asking them, which lessens the role               Table 2: Statistics summarizing the        dataset. 
+of string matching and simple paraphrasing in an- 
+swering their questions. This property makes                  2.1    Interactive Task 
+similar to datasets that contain real user queries on 
+search engines (Nguyen et al., 2016).                         Our  task  pairs  up  two  workers,  a  teacher  and  a 
+          contains   many    challenging    phenomena         student, who discuss a section s (e.g., “Origin & 
+unique to dialog, such as coreference to previous             History”  in  the  example  from  Figure      1)  from  a 
+questions and answers and open-ended questions                Wikipedia article about an entity e (Daffy Duck). 
+that  must  be  answered  without  repeating  previ-          The student is permitted to see only the section’s 
+ous information (Section 3). Additionally, despite            title t and the ﬁrst paragraph of the main article b, 
+lacking access to the section text, we ﬁnd that stu-          while the teacher is additionally provided with full 
+dents start dialogs by asking questions about the             access to the section text. 
+beginning of the section before progressing to ask-              The task begins with the student formulating a 
+ing questions about the end.       These observations         free-text question q from the limited information 
+imply that models built for           must incorporate        they have been given.  The teacher is not allowed 
+the dialog context to achieve good performance.               to answer with free text; instead, they must select 
+   We present a strong neural baseline (Clark and             a contiguous span of text deﬁned by indices (i; j ) 
+Gardner, 2018) that considers both dialog context             into the section text s.2    While this decision lim- 
+
+and section text. While this model achieves within            its  the  expressivity  of  answers,  it  makes  evalua- 
+6  F1  of  human  performance  on  SQuAD,  it  per-           tion simpler and more reliable; as such, it has been 
+forms 20 F1 points below the human upper bound                adopted in other reading comprehension datasets 
+on       , indicating room for future improvement.            such as SQuAD, TriviaQA (Joshi et al., 2017), and 
+                                                              NewsQA (Trischler et al., 2016). 
+2    Dataset collection                                          To facilitate more natural interactions, teachers 
+                                                              must  also  provide  the  student  with  a  list  of  dia- 
+This section describes our data collection process, 
+                                                              log acts v that indicates the presence of any of n 
+which  involves  facilitating  QA  dialogs  between 
+                                                              discrete statements.  We include three types of di- 
+crowd workers.      Table  1 shows         shares many 
+of the same positive characteristics of existing QA               2We set the maximum answer length to 30 tokens to pre- 
+datasets while expanding upon the dialog aspect.              vent teachers from revealing the full article all at once. 
+﻿   what                                                  what                      what           how             how            was 
+    what          What team was he with?                 didwhat did               iswhat is       how     How does he try to did was     Was this report  
+                                                                                                           take over the world?           helpful? 
+                  What station did it air on? 
+     What other countries if any did he visit?           What did they try next?   What is        How was perversion handled?     Was Villa ever the  
+                                                         What did Doris            notable about  How long was he there?          governor of Chihuahua? 
+     What type of museum did Peggy plan to open?         contribute to?            his player     How popular did she become?     Was there another  
+     What were her troubles in 2016?                     What did they record?     proﬁle?                                        lawsuit? 
+     What do critics say about them?                     What did he do in there?  What is  
+     What other movies did she do?                       What did she do after     Refused’s       how did   How did Mark Felt   was          Was it a  
+                                                         college?                  musical style?            contact Woodword?   PRNwas PRN   success? 
+
+   what                                                                                            How did the meeting go?       Was he very mean to these  
+                  What was it about?                     what                 what 
+   waswhat was                                           happened             else                 How did it do on the charts?  relatives? 
+                  What was the name of the single?        what happened       what else                                          Was she a happy child? 
+
+   What was Takemitsu's opinion of Debussy? 
+                                                          What happened        What else must     when                  when         where 
+   What was their ﬁrst album?                             after that?          one do?            did                    when did 
+                                                                                                   when                               where 
+   What was one of his reforms?                           What happened        What else is  
+                                                                                                                        When did he  
+   What was the driving force behind the name change?     in 1983?             notable?            When was she born?                 Where was the club  
+                                                                                                   When was it founded? get started   based? 
+   did                                   Did they have a lot of followers? did                     When was the         in politics?  Where was she from? 
+    PRN                     did PRN                                                                                     When did he   Where did Julianne  
+     did 
+                                         Did she go on any tours after this?                       breakup?             die?          Hough tour? 
+
+    Did the albums do well?              Did they win against Cuba?                               who 
+    Did Huxley teach his                 Did he marry?                                             who     Who promoted the ﬁlm?     why 
+    beliefs?                                                                                               Who was in The Go-Go’s?    why      Why did  
+    Did she rise in the                  Did they serve any prison time?                           Who was their father?                       he retire? 
+    company?                             Did he have any conﬂicts with team mates?                 Who acquired the rights to the     Why did they meet at  
+    Did Pamela cheat on                  Did she win an award?                                      band’s back catalogs?             Woodside Hotel? 
+    Churchill?                           Did he actually get a Muslim state started?               Who was Emily inﬂuenced by?        Why did he represent  
+                                                                                                                                      her? 
+
+Figure 2: A treemap visualization of the eight most frequent “Wh” words in                                    , where box area is proportional to 
+number of occurrences.  Compared to other machine comprehension datasets, we observe increased contextuality 
+and open-endedness, as well as a variety of both general and speciﬁc questions. 
+
+alog acts: (1) continuation (follow                       up, maybe              QA pairs.3        To ensure quality, we created a qual- 
+
+follow          up, or don’t            follow         up), (2) afﬁr-            iﬁcation task and allowed workers to report their 
+mation (yes, no, or neither) and (3) answer-                                     partner for various problems. More details on data 
+ability     (answerable  or                no    answer).            The         collection can be found in our datasheet.4 
+
+continuation act is crucial for workers to have pro- 
+ductive dialogs, as it allows teachers to guide the                              Article selection            Our early pilot studies showed 
+student’s questioning towards aspects of the article                             that  articles  about  people  generally  require  less 
+that  are  especially  important  or  interesting.                    Al-        background  knowledge  to  write  good  questions 
+together,  a teacher’s complete answer to a ques-                                than other categories.             To ﬁnd articles about peo- 
+tion  q includes a pair of indices and dialog indi-                              ple with varied backgrounds, we retrieved articles 
+cators,  a  =  (i; j; v).         If a question is marked no                     from a list of category keywords (culture, animal, 
+answer, the indices are ignored.                                                 people  associated  with  event,  geography,  health, 
+    After receiving an answer from the teacher, the                              celebrity)  using  a  web  interface  provided  by  the 
+student asks another question.                  At every turn, the               Wikimedia foundation.5                 We pruned by popular- 
+
+student has more information about the topic than                                ity by selecting articles with at least 100 incoming 
+they  did  previously,           which  encourages  them  to                     links, and we additionally removed non-person en- 
+ask follow-up questions about what they have just                                tities using YAGO (Suchanek et al., 2007).  After 
+learned.        The  dialog  continues  until  (1)  twelve                       article selection, we ﬁltered sections from these ar- 
+questions are answered, (2) one of the partners de-                              ticles based on the number of paragraphs, number 
+cides to end the interaction, or (3) more than two                               of tokens, and average words per sentence. 6 
+
+unanswerable questions were asked. 
+                                                                                 Dataset       validation          To     create     our    evaluation 
+2.2     Collection Details                                                       sets, we collected four additional annotations per 
+                                                                                 question.  Workers were presented with questions 
+We used Amazon Mechanical Turk for collection,                                   from  a  previously  collected  dialog  and  asked  to 
+restricting the task to workers in English-speaking 
+countries and with more than 1000 HITs with at                                       3 On average, we paid $0.33 per question, increasing pay 
+least a 95% acceptance rate. We paid workers per                                 per question as dialogs got longer to encourage completion. 
+                                                                                     4 http://quac.ai/datasheet.pdf 
+the number of completed turns in the dialog, which                                   5 
+                                                                                      https://petscan.wmﬂabs.org/ 
+encourages workers to have long dialogs with their                                   6These ﬁltering steps bias our data towards entertainers; 
+partners, and discarded dialogs with less than three                             see datasheet for details. 
+﻿provide answer spans.7         Acquiring many annota-                     Section: Augusto Pinochet : Intellectual life... 
+
+tions  is  important  since  many  questions  in                     STUDENT:     Was he known for being intelligent? 
+have multiple valid answers.                                         TEACHER :     ,!   No,  Pinochet was publicly known 
+                                                                           as a man with a lack of culture. 
+Train  /  Dev  /  Test  Differences         Table  2  shows          STUDENT:     why did people feel that way? 
+                                                                     TEACHER :     ,! reinforced  by  the  fact  that  he  also 
+small  differences  between  training,  development                        portrayed himself as a common man 
+and testing splits.     Sections in the training set are             STUDENT:     did he have any hobbies? 
+shorter than those in the evaluation folds because                   TEACHER :     ,!   Yes,  Before wresting power from 
+we permit multiple dialogs about the same section                          Allende, Pinochet had written two books. 
+                                                                     STUDENT:     what is the name of a book written by 
+only in training;  since workers preferred reading                         him? 
+shorter sections, these were more likely to result in                TEACHER :     ,!   Geopolitica  (1968)  and  Campana 
+multiple dialogs. Variations in answer span length                         de Tarapaca (1972). 
+                                                                     STUDENT:     what were the books about? 
+arise from two sources: (1) having multiple anno-                    TEACHER :     ,!   Chile’s military literature. 
+tations in the validation task and (2) differing in-                 STUDENT:     was  there   anything   noteworthy    re- 
+centives between the data collection and validation                        garding his books? 
+               8                                                     TEACHER :     ,!    Yes, In Geopolitica Pinochet pla- 
+procedures.      An analysis measuring the effect of                       giarized (...) Gregorio Rodriguez Tascon 
+these variations shows that they result in little dif-               STUDENT:     did he deny those allegations? 
+ference in evaluation.9                                              TEACHER :     ,6!  No answer 
+
+                                                                     STUDENT:     what did he plagiarize in Geopolitica? 
+                                                                                    ¯ 
+3    Dataset Analysis                                                TEACHER :     ,!    In Geopolitica   Pinochet  plagia- 
+                                                                           rized (...) paragraphs from a 1949 presentation 
+       differs   from   other   reading    comprehension                    : : : 
+
+datasets due to our dialog-style collection process 
+and  the  information  asymmetry  between  teacher                 Figure  3:   An  example  successful  dialog  from            . 
+and  student.     In  the  following  sections,  we  pro-          Questions build on each other and interesting aspects 
+vide  a  qualitative  analysis  of  the  dataset  in               (e.g., plagiarism) are explored as they are discovered. 
+
+that highlights challenging question types as well 
+as the impact of the dialog context.                               ﬁne-grained analysis,  we randomly sampled 100 
+                                                                   questions (each from a different dialog) and man- 
+Question      and    answer     types     Table    2   shows 
+                                                                   ually labeled different phenomena in Table 3. Un- 
+dataset  summary  statistics.                 has  long  an- 
+                                                                   like most current QA datasets that focus on fac- 
+swers of 15 tokens on average compared to 3 for 
+                                                                   toid  questions,     our  task  setup  encourages  more 
+SQuAD,  which  is  unsurprising  as  most  SQuAD 
+                                                                   open-ended questions: about half of                questions 
+answers  are  either  entities  or  numerics  (Jurczyk 
+                                                                   are  non-factoid.      Furthermore,  86%  of  questions 
+et  al.,  2018)  while           questions  can  be  more 
+                                                                   are contextual, requiring reading the context to re- 
+open-ended.       While  the  average  question  length            solve coreference;  of these, 44% refer to entities 
+(6.5  tokens)  is  shorter  than  that  of  SQuAD  (11 
+                                                                   or events in the dialog history, while 61% refer to 
+tokens),  this  does  not  indicate  reduced  question 
+                                                                   the subject of the article. 
+complexity,  as  the  student  (1)  cannot  access  the 
+section to paraphrase it and (2) can be more con-                  The role of context          Dialog context is crucial to 
+cise by coreferencing previous interactions.                       understanding and answering                 questions. Fig- 
+   Figure 2 visualizes the most frequent question                  ure 5a shows that the location of the answer within 
+types in         based on “Wh” words.10  For a more                the text is inﬂuenced by the number of questions 
+                                                                   asked previously.       Early questions are mostly an- 
+    7 After submitting an answer, they were shown the original     swered in the beginning of the section, while later 
+
+teacher’s answer so that they could understand the context of 
+the subsequent questions.                                          questions tend to focus on the end of the section. 
+    8Validation workers did not have to maintain the dialog        Interestingly,  text in the middle of the section is 
+and so did not include as much information in the response.        not asked about as frequently (Figure 5c). As more 
+    9More speciﬁcally,  we analyze whether references from 
+the initial data collection signiﬁcantly differ from references    questions get asked, the more likely a question is 
+collected during validation.  We observe a difference of less      to be unanswerable. 
+than 1 F1 when using the original answer as system output             Figure    5b   shows     how    the  answers     progress 
+versus using validation answers. 
+   10To more effectively visualize sub-boxes like “what did”,      through     different   chunks     of   the  evidence     text 
+we exclude questions from the tail of the distribution.            (where each section is divided into 12 chunks of 
+﻿        Section: Gaelic Ireland : Invasion                          Question 
+                                                                                   %   Example 
+  STUDENT:     What year did the invasion happen?                   type 
+
+  TEACHER :     ,!  in 1169 the main body of Norman,                Non-               Q: Were the peace talks a success? 
+                                                                                   54 
+        Welsh  and  Flemish  forces  landed  in  Ireland            factoid            Q: What was her childhood like? 
+        and  quickly  retook  Leinster  and  the  cities  of 
+                                                                    Contextual     86 
+        Waterford and Dublin on behalf of Diarmait. 
+  STUDENT:     Who was Diarmait?                                                                     ´ 
+                                                                       Coref           Title: Paul Cezanne: Early years 
+                 ¯                                                                 61 
+  TEACHER :     ,! King   Diarmait   Mac   Murchada    of             (article)        Q: When did he start painting? 
+        Leinster. 
+  STUDENT:     Where is Leinster located?                                              Q: What was special about the Harrah’s? 
+  TEACHER :     ,6!  landed  in  Ireland  and  quickly  re-            Coref       44  A: project was built by Trump with 
+        took Leinster.                                                (history)        ﬁnancing from the Holiday Corporation. 
+  STUDENT:     Were invasions common?                                                  Q: Which led to what? 
+
+  TEACHER :     ,6! No answer                                         Anything         Q: What other acting did he do? 
+                                                                                   11 
+  STUDENT:     Are  there  any   other  interesting   as-               else?          Q: What else did he research? 
+        pects about this article? 
+                 ¯ 
+  TEACHER :     ,!    Yes,  IPope  Adrian  IV,  the  only 
+                                                                    Table 3:    An analysis of          questions.  Non-factoid 
+        English pope, had already issued a Papal Bull 
+        in 1155 giving Henry II of England authority                questions  do  not  ask  about  speciﬁc  facts,  while  con- 
+        to invade Ireland.                                          textual questions require reading the history to resolve 
+  STUDENT:     Who lead the invasion?                               coreferences to the dialog history and/or article. 
+  TEACHER :     ,6! No answer 
+  STUDENT:     Did England defeat the Irish armies? 
+  TEACHER :     ,6! No answer                                       tions  go  unanswered  commonly  resort  to  asking 
+                                                                    their  teacher  for  any  interesting  content;  even  if 
+                                                                    this strategy fails to prolong the dialog as in Fig- 
+Figure 4: A less successful dialog from             . The stu-      ure 4, models can still use the dialog to learn when 
+dent struggles to get information despite asking good 
+                                                                    to give no answer. 
+questions.   The teacher attempts to provide extra con- 
+text to guide the student, but the dialog ultimately ends 
+because of too many unanswerable questions.                         4     Experimental Setup 
+
+                                                                    We consider the following QA task: given the ﬁrst 
+equal  size).    The  answer  to  the  next  question  is            k questions and k ground-truth answers in the dia- 
+most  frequently  either  in  the  same  chunk  as  the             log, all supporting material (entity e, topic t, back- 
+previous question or an adjacent chunk, and most                    ground b, and section text s), and question qk+1, 
+dialogs  in  the  dataset  cover  three  to  six  of  the           we predict the answer span indices i; j in the sec- 
+chunks  (Figure  5d).       These  observations  suggest            tion text s. Since afﬁrmation questions are incom- 
+that models for           must take into account the di-            plete without a yes/no answer and the continuation 
+alog context.  However, results in Section 5 show                   feedback is important for information-seeking di- 
+that solely relying on the location of previous an-                 alog, we predict the dialog acts v, which with the 
+swers is not sufﬁcient.                                              span form the ﬁnal answer prediction ak+1 . 
+   Finally, we examine properties of the questions                      All   of  our   experiments       are   carried    out   on 
+as  a  function  of  the  turn  position  in  the  dialog           a   train/dev/test     split  of   83.5k/7.3k/7.3k       ques- 
+(Figure  6).     The  frequency  of  yes/no  questions              tions/answer pairs,  where no sections are shared 
+increases    signiﬁcantly      as  the   dialogs    progress;       between      the  different    folds.    Questions      in  the 
+again, at the beginning of the dialog, students have                training set have one reference answer, while dev 
+very  little  information,  so  it  is  harder  to  formu-          and test questions have ﬁve references each.                For 
+late  a  yes/no  question.      The  percentage  of  ques-          all experiments, we do not evaluate on questions 
+                                                                    with a human F1 lower than 40, which eliminates 
+tions  that  have  multiple  answers  declines  as  the                                                                 11 
+dialog progresses,  implying students ask general                   roughly 10% of our noisiest annotations. 
+
+questions ﬁrst and speciﬁc ones later.                              4.1     Evaluation Metrics 
+
+Qualitative examples            Figures 3 and       4 contain       Our core evaluation metric, word-level F1, is im- 
+two representative dialogs from                .  Longer di-        plemented similarly to SQuAD (Rajpurkar et al., 
+alogs sometimes switch topics (such as in Figure 3                     11 
+                                                                         A manual inspection of annotations below this threshold 
+about “academic work”) and often go from gen-                       revealed many lower quality questions; however, we also re- 
+eral to speciﬁc questions.         Students whose ques-             port unthresholded F1 in the ﬁnal column of Table 4. 
+﻿            (a) Answer location by position in dialog                 (b) Location of next answer given current answer 
+
+                                                              k 
+                                                              n 
+                                                              u 
+                                                              h 
+    r                                                         c 
+    e                                                         r  
+    b                                                         e 
+    m                                                         w 
+    u                                                         s 
+    n                                                         n 
+                                                              a 
+    n                                                            
+    r                                                         t 
+    u                                                         n 
+    T                                                         e 
+                                                              r 
+                                                              r 
+                                                              u 
+                                                              C 
+
+                          Answer chunk                                               Next answer chunk 
+
+              (c) % dialogs that visit nth answer chunk                  (d) # unique answer chunks visited per dialog 
+
+ Figure 5:  Heatmaps depicting the importance of context in               dialogs, where (a) and (b) share the same color 
+ scale.  The student’s earlier questions are answered mostly by the ﬁrst few chunks, while the end of the section is 
+ covered in later turns (a). The middle is the least covered portion (c), and dialogs cover around ﬁve unique chunks 
+ of the section on average (d). The transition matrix (b) shows that the answer to the next question is more likely to 
+ be located within a chunk adjacent to the current answer than in one farther away. 
+
+                                                                  the number of reference annotations. To make or- 
+ y                                                                acle human and system performance comparable, 
+c 
+n 
+e                                                                 given n references,  we report the average of the 
+ u 
+q 
+e                                                                 maximum F1 computed from each  n − 1 subset 
+r 
+f 
+    
+e                                                                 with respect to the heldout reference. 
+c 
+n 
+e                                                                    Additionally, since averaged F1 can be mislead- 
+r 
+r 
+ u 
+c                                                                 ing for questions with multiple valid answers, we 
+c 
+O                                                                 introduce the human equivalence score (HEQ), a 
+
+                        Turn number                               performance measure for judging whether a sys- 
+                                                                  tem’s output is as good as that of an average hu- 
+ Figure 6: The number of turns in the dialog inﬂuences                   14 
+ the  student’s  behavior:   they  start  by  asking  general     man.      HEQ measures the percentage of examples 
+ questions (i.e., easier to answer, with multiple possible        for which system F1 exceeds or matches human 
+ answers) and progress to more speciﬁc ones.                      F1.  We compute two variants:  (1) the percentage 
+                                                                  of questions for which this is true (HEQ-Q), and 
+                                                                  (2) the percentage of dialogs for which this is true 
+ 2016):  precision and recall are computed by con-                for every question in the dialog (HEQ-D). A sys- 
+ sidering  the  portion  of  words  in  the  prediction           tem that achieves a value of 100 on HEQ-D can by 
+ and  references  that  overlap  after  removing  stop-           deﬁnition maintain average human quality output 
+ words.12  For no      answer questions, we give the              over full dialogs. 
+
+ system  an  F1  of  one  if  it  correctly  predicts  no            For dialog acts, we report accuracy with respect 
+ answer and zero otherwise.13           Like SQuAD, we            to the majority annotation, breaking ties randomly. 
+
+ compute the maximum F1 among all references; 
+ however, since many             questions have multiple          5    Experiments 
+ valid answers, this metric varies signiﬁcantly with 
+                                                                  5.1    Sanity checks 
+
+    12                                                            Random  sentence           This  baseline  selects  a  ran- 
+      Since our answer spans have vaguer boundaries than the 
+ shorter ones in SQuAD, exact match is not a useful metric.       dom sentence in the section text s as the answer 
+    13Because  the validation  task was  more  susceptible  to    (including no      answer). 
+
+ spam  by  constant  annotation  of  “no-answer,” we  only  al- 
+ low “no-answer” if the majority of references marked “no-           14In cases with lower human agreement on F1, if a system 
+
+ answer”, removing other answers.  If “no-answer” is not the      produces one reference exactly (F1 = 100), it will get points 
+ majority answer, we remove all instances of “no-answer”.         that it can use to offset poor performance on other examples. 
+﻿Majority      The    majority    answer     outputs    no      et al., 2016, BiDAF) with self-attention (Clark and 
+answer and  the  majority  class  for  all  other  di-         Gardner, 2018) and contextualized embeddings.16 
+
+alog acts (neither for afﬁrmation and  don’t                      A token for  no      answer is appended to  s to 
+follow       up for continuation).                             enable its prediction following Levy et al. (2017). 
+                                                               Additionally, we modify the model for our task to 
+Transition     matrix     We    divide   the  supporting       also predict dialog acts,  placing a classiﬁer over 
+text into 12 chunks (with a special chunk for no               the same representation used to predict the end po- 
+answer) and use the transition matrix (computed                sition of the predicted span. 
+from the training set) in Figure 5b to select an an- 
+swer  given  the  position  of  the  previous  answer.         BiDAF++       w/   k-ctx     As   BiDAF++       does   not 
+This baseline does not output other dialog acts.               model any dialog context, we modify the passage 
+                                                               and question embedding processes to consider the 
+5.2    Upper bounds                                            dialog history.  We consider context from the pre- 
+                                                               vious k QA pairs.17 
+Gold NA + TM          This is the same transition ma- 
+trix (TM) baseline as before, except that for ques-                •  Passage  embedding  We  explicitly  identify 
+tions  whose  gold  annotations  are  no        answer,              the previous k answers within the section text 
+we always output no        answer.                                   by concatenating marker embeddings to the 
+                                                                     existing word embeddings. 
+Gold    sentence    +  NA     To   see  if        can   be 
+treated as an answer sentence selection problem,                   •  Question    embedding       Naively    prepending 
+we output the sentence from s with the maximal                       the previous k questions to the current ques- 
+F1 with respect to references, or no        answer for               tion did not show gains in initial experiments. 
+unanswerable questions.                                              We opt instead to simply encode the dialog 
+                                                                     turn number within the question embedding. 
+Human performance            We pick one reference as 
+a system output and compute the F1 with respect 
+                                                               5.4    Results 
+to the remaining references using the method de- 
+scribed  in  Section  4.1.     By  deﬁnition,  all  HEQ        Table 4 summarizes our results (each cell displays 
+measures are 100, and we report agreement for the              dev/test scores), where dialog acts are Yes/No (af- 
+afﬁrmation dialog act.15                                       ﬁrmation) and Follow up (continuation). For com- 
+
+                                                               parison to other datasets, we report F1 without ﬁl- 
+5.3    Baselines                                               tering low-agreement QA pairs (F1’). 
+
+Pretrained InferSent         To test the importance of         Sanity check       Overall, the poor sanity check re- 
+lexical matching in our dataset, we output the sen-            sults imply that         is very challenging. Of these, 
+tence in s whose pretrained InferSent representa-              following the transition matrix (TM) gives the best 
+tion (Conneau et al., 2017) has the highest cosine             performance, reinforcing the observation that the 
+similarity to that of the question.                            dialog context plays a signiﬁcant role in the task. 
+
+Feature-rich logistic regression          We train a lo-       Upper  bounds        The  human  upper  bound  (80.8 
+gistic regression using Vowpal Wabbit (Langford                F1)  demonstrates  high  agreement.          While  Gold 
+et al., 2007) to select answer sentences.         We use       sentence + NA does perform well, indicating that 
+simple matching features (e.g., n-gram overlap be-             signiﬁcant  progress  can  be  made  by  treating  the 
+tween questions and candidate answers), bias fea-              problem as answer sentence selection, HEQ mea- 
+tures (position and length of a candidate), and con-           sures  show  that  span-based  approaches  will  be 
+textual features (e.g., matching features computed             needed  achieve  average  human  equivalence.          Fi- 
+with previous questions / answers, turn number).               nally, the Gold NA + TM shows that                 cannot 
+                                                               be solved by ignoring question and answer text. 
+BiDAF++        We use a re-implementation of a top- 
+                                                                  16The AllenNLP (Gardner et al., 2017) implementation we 
+performing  SQuAD  model  (Peters  et  al.,  2018) 
+                                                               use reaches 82.7 on the SQuAD development set, compared 
+that  augments     bidirectional   attention   ﬂow   (Seo      to the paper’s reported 85.8 on SQuAD; regardless, this im- 
+                                                               plementation would have been state-of-the-art less than a year 
+   15We did not collect multiple annotations for the continua- ago, making it an extremely strong baseline. 
+tion dialog act and so omit it.                                   17Our implementation is available in AllenNLP. 
+﻿                                 F1           HEQ-Q          HEQ-D         Yes / No       Follow up        F1 (All) 
+
+  Random sentence            15.7 / 15.6      6.9 / 6.9      0.0 / 0.1         —              —          16.4 / 16.3 
+  Majority answer            22.7 / 22.5    22.7 / 22.5      0.5 / 0.4    78.8 / 77.6     57.9 / 56.7    20.2 / 20.0 
+  Trans. matrix (TM)         31.8 / 31.5     15.8 / 15.8     0.1 / 0.2         —              —          31.2 / 30.9 
+
+  Pretrained InferSent       21.4 / 20.8     10.2 / 10.0     0.0 / 0.0         —              —          22.0 / 21.4 
+  Logistic regression        34.3 / 33.9    22.4 / 22.2      0.6 / 0.2         —              —          34.3 / 33.8 
+  BiDAF++ (no ctx)           51.8 / 50.2    45.3 / 43.3      2.0 / 2.2    86.4 / 85.4     59.7 / 59.0    50.1 / 48.2 
+  BiDAF++ (w/ 1-ctx)         59.9 / 59.0    54.9 / 53.6      4.7 / 3.4    86.5 / 86.1     61.3 / 60.3    57.5 / 56.5 
+  BiDAF++ (w/ 2-ctx)         60.6 / 60.1    55.7 / 54.8      5.3 / 4.0    86.6 / 85.7     61.6 / 61.3    58.3 / 57.8 
+  BiDAF++ (w/ 3-ctx)         60.6 / 59.5    55.6 / 54.5      5.0 / 4.1    86.1 / 85.7     61.6 / 61.2    58.1 / 57.0 
+
+  Gold NA + TM               43.0 / 42.6    27.4 / 27.4      1.0 / 0.8         —              —          41.0 / 40.6 
+  Gold sentence + NA         72.4 / 72.7    61.8 / 62.7      9.8 / 9.7         —              —          70.8 / 71.2 
+  Human performance          80.8 / 81.1     100 / 100      100 / 100     89.4 / 89.0         —          74.6 / 74.7 
+
+Table 4: Experimental results of sanity checks (top), baselines (middle) and upper bounds (bottom) on          . Simple 
+text matching baselines perform poorly, while models that incorporate the dialog context signiﬁcantly outperform 
+those that do not. Humans outperform our best model by a large margin, indicating room for future improvement. 
+
+Baselines     Text similarity methods such as bag-            behavior differs from that of both models. 
+of-ngrams overlap and InferSent are largely inef- 
+                                                                 In the ﬁrst plot, human agreement is unchanged 
+fective on        , which shows that questions have 
+                                                              throughout  the  dialog  while  the  performance  of 
+little  direct  overlap  with  their  answers.   On  the 
+                                                              both   models    decreases   as  the  number    of  turns 
+other  hand,   BiDAF++  models  make  signiﬁcant 
+                                                              increases,  although  the  context-aware  model  de- 
+progress, demonstrating that existing models can 
+                                                              grades less.    While continuing a dialog for more 
+already capture a signiﬁcant portion of phenom- 
+                                                              turns  does  not  affect  human  agreement,  the  sec- 
+ena  in        .  The  addition  of  information  from 
+                                                              ond plot shows that human disagreement increases 
+previous  turns  (w/  1-ctx)  helps  signiﬁcantly,  in- 
+                                                              as the distance between the current answer’s loca- 
+dicating that integration of context is essential to 
+                                                              tion within the section text and that of the previous 
+solving  the  task.    While  increasing  the  context 
+                                                              answer increases.  Larger distances indicate shifts 
+size  in  BiDAF++  continues  to  help,  we  observe 
+                                                              in  the  student’s  line  of  questioning  (e.g.,  if  the 
+saturation using contexts of length 3,  suggesting 
+                                                              teacher told the student not to follow up on the pre- 
+that  more  sophisticated  models  are  necessary  to 
+                                                              vious question).     The plot also shows that model 
+take full advantage of the context.        Finally,  even 
+                                                              performance suffers (signiﬁcantly more than hu- 
+our  best  model  underperforms  humans:        the  sys- 
+                                                              mans) as distance increases, although the context- 
+tem achieves human equivalence on only 60% of 
+                                                              aware model can tolerate smaller shifts better than 
+questions and 5% of full dialogs. 
+                                                              the context-agnostic model.        In the last plot,  hu- 
+5.5    Error Analysis                                         man agreement is higher when the answer span is 
+                                                              short; in contrast, our model struggles to pin down 
+In  this  section,  we  analyze  the  development  set 
+                                                              short answers compared to longer ones. 
+performance     of  our   best  context-aware     model 
+(BiDAF++  w/  2-ctx),       our  best  context-agnostic          The   plots  demonstrate     the  increased    robust- 
+model (BiDAF++), and humans. Figure 7 contains                ness   of  the  context-aware     model    compared     to 
+three  plots  showing  how  F1  scores  of  baseline          BiDAF++.      This ﬁnding is reinforced by examin- 
+models and human agreement vary with (1) turn                 ing the difference in model performance on ques- 
+number, (2) distance from previous answer,18  and             tions where previously the teacher recommended 
+
+(3) answer length in tokens. Taken as a whole, our            the student to “follow up” vs.        not to follow up. 
+analysis reveals signiﬁcant qualitative differences           The  context-aware  baseline  performs  6  HEQ-Q 
+between  our  context-aware  and  context-agnostic            higher on the “follow up” questions;  in contrast, 
+models  beyond  simply  F1;       additionally,   human       the  context-agnostic  baseline  shows  no  HEQ-Q 
+   18We divide the text into 12 equally-sized chunks and com- difference  between  the  two  types  of  questions. 
+pute the difference of the current and previous chunk indices. This discrepancy stems from the context-agnostic 
+﻿Figure 7: The F1 scores of baseline models and human agreements based on dialog turn number, answer’s distance 
+from previous answer, and the answer span token length. 
+
+model’s inability to take advantage of the location           exploratory questions whose answers can be po- 
+of the previous answer.                                       tentially be followed up on.19 
+
+                                                              Dialog           ﬁts  into  an  increasing    interest  in 
+6    Related Work 
+                                                              open  domain  dialog,  mostly  studied  in  the  con- 
+Reading  Comprehension            Our  work  builds  on       text  of  social  chit-chat   (Li  et al.,  2016;  Ritter 
+span   based    reading   comprehension      (Rajpurkar       et al., 2011; Fang et al., 2017; Ghazvininejad et al., 
+et  al.,  2016; Joshi  et  al.,  2017;  Trischler  et  al.,   2018).    Most  related  to  our  effort  is  visual  dia- 
+2016), while also incorporating innovations such              log (Das et al., 2017), which relies on images as 
+as  curating  questions  independently  of  support-          evidence instead of text. More explicit goal driven 
+ing  text  to  reduce  trivial  lexical  overlap  (Joshi      scenarios, such as bargaining (Lewis et al., 2017) 
+                       ´                                      and item guessing (He et al., 2017) have also been 
+et al., 2017; Kocisky et al., 2017) and allowing for 
+unanswerable questions (Trischler et al., 2016; Ra-           explored,    but  the  language  is  more  constrained 
+jpurkar et al. , 2018). We handle open-ended ques-            than in        .  Information-seeking dialog specif- 
+tions  like  in  MSMARCO  (Nguyen  et  al., 2016),            ically was studied in Stede and Schlangen (2004). 
+with multiple references, but we are the ﬁrst to in- 
+                                                              7    Conclusion 
+corporate these into information-seeking dialog. 
+                                                              In  this  paper,  we  introduce         , a  large  scale 
+Sequential     QA     Our    work    is similar   to  se- 
+                                                              dataset  of  information-seeking  dialogs  over  sec- 
+quential   question   answering     against  knowledge 
+                                                              tions from Wikipedia articles. Our data collection 
+bases  (Iyyer  et  al.,  2017)  and  the  web  (Talmor 
+                                                              process, which takes the form of a teacher-student 
+and  Berant,  2018),    but  instead  of  decomposing 
+                                                              interaction  between  two  crowd  workers,  encour- 
+a single question into smaller questions,  we rely 
+                                                              ages  questions  that  are  highly  contextual,  open- 
+on  the  curiosity  of  the  student  to  generate  a  se- 
+                                                              ended, and even unanswerable from the text.  Our 
+quence of questions. Such open information seek- 
+                                                              baselines, which include top performers on exist- 
+ing was studied in semantic parsing on knowledge 
+                                                              ing machine comprehension datasets, signiﬁcantly 
+bases (Dahl et al.,  1994) and more recently with 
+                                                              underperform humans on             .  We hope this dis- 
+modern approaches (Saha et al., 2018),  but with 
+                                                              crepancy will spur the development of machines 
+questions  paraphrased  from  templates.        Concur- 
+                                                              that  can  more  effectively  participate  in  informa- 
+rent to our work,  Saeidi et al. (2018) proposed a 
+                                                              tion seeking dialog. 
+task of generating and answering yes/no questions 
+for rule focused text (such as trafﬁc laws) by in-            Acknowledgments 
+teracting  with  a  user  through  dialog.    Also  con- 
+currently,   Reddy et al. (2018) propose conversa-                  was jointly funded by the Allen Institute for 
+tional  question  answering  (CoQA)  from  text  but          Artiﬁcial Intelligence and the DARPA CwC pro- 
+allow both students and questioners to see the ev-            gram  through  ARO  (W911NF-15-1-0543).               We 
+idence.   As a result, a large percentage of CoQA             would    like  to  thank  anonymous      reviewers    and 
+answers are named entities or short noun phrases,             Hsin-Yuan Huang who helped improve the draft. 
+much like those in SQuAD. In contrast, the asym-                 19On average, CoQA answers are 2.7 tokens long, while 
+
+metric nature of          forces students to ask more         SQuAD’s are 3.2 tokens and       ’s are over 14 tokens. 
+﻿References                                                     Tomas´  Kocisky,´  Jonathan   Schwarz,    Phil  Blunsom, 
+                                                                  Chris  Dyer,  Karl  Moritz  Hermann,    Gabor  Melis,´ 
+Christopher  Clark  and  Matt  Gardner.  2018.     Simple         and  Edward  Grefenstette.  2017.     The  narrativeqa 
+   and  effective  multi-paragraph  reading  comprehen-           reading  comprehension     challenge.    Transactions 
+   sion. Proceedings of the Association for Computa-              of  the  Association  for  Computational  Linguistics, 
+   tional Linguistics.                                            abs/1712.07040. 
+
+Alexis Conneau, Douwe Kiela, Holger Schwenk, Loic              John  Langford,   Lihong   Li,  and  Alex  Strehl.  2007. 
+   Barrault,  and  Antoine  Bordes.  2017.    Supervised          Vowpal wabbit online learning project. 
+   learning of universal sentence representations from 
+   natural language inference data.    In Proceedings of       Omer Levy,  Minjoon Seo,  Eunsol Choi,  and Luke S. 
+   Empirical  Methods  in  Natural  Language  Process-            Zettlemoyer. 2017. Zero-shot relation extraction via 
+   ing.                                                           reading comprehension.     In  Conference on Compu- 
+                                                                  tational Natural Language Learning. 
+Deborah  A.  Dahl,  Madeleine  Bates,  Michael  Brown, 
+   William M. Fisher,  Kate Hunicke-Smith,  David S.           Mike  Lewis,   Denis  Yarats,  Yann  N  Dauphin,     Devi 
+   Pallett,  Christine  Pao,  Alexander  I.  Rudnicky,  and       Parikh,  and  Dhruv  Batra.  2017.  Deal  or  no  deal? 
+   Elizabeth Shriberg. 1994.    Expanding the scope of            end-to-end learning for negotiation dialogues.  Pro- 
+   the atis task:  The atis-3 corpus.  In Proceedings of          ceedings of Empirical Methods in Natural Language 
+   the workshop on Human Language Technology.                     Processing. 
+
+Abhishek    Das,  Satwik   Kottur,  Khushi   Gupta,   Avi      Jiwei  Li, Will  Monroe,   Alan  Ritter,  Michel  Galley, 
+   Singh, Deshraj Yadav, Jose MF Moura, Devi Parikh,´             Jianfeng  Gao,  and  Dan  Jurafsky.  2016.   Deep  re- 
+   and Dhruv Batra. 2017. Visual dialog. In Computer              inforcement learning for dialogue generation.     Pro- 
+   Vision and Pattern Recognition.                                ceedings of Empirical Methods in Natural Language 
+                                                                  Processing. 
+Hao Fang,  Hao Cheng,  Elizabeth Clark,  Ariel Holtz- 
+   man, Maarten Sap, Mari Ostendorf, Yejin Choi, and           Tri Nguyen, Mir Rosenberg, Xia Song, Jianfeng Gao, 
+   Noah  A  Smith.  2017.    Sounding  board–university           Saurabh  Tiwary,  Rangan  Majumder,  and  Li  Deng. 
+   of washingtons alexa prize submission. Alexa Prize             2016. Ms marco: A human generated machine read- 
+   Proceedings.                                                   ing comprehension dataset. arXiv, abs/1611.09268. 
+
+Matt  Gardner,   Joel  Grus,  Mark    Neumann,    Oyvind       Matthew E Peters, Mark Neumann, Mohit Iyyer, Matt 
+   Tafjord,  Pradeep  Dasigi,  Nelson  F.  Liu,  Matthew          Gardner, Christopher Clark, Kenton Lee, and Luke 
+   Peters, Michael Schmitz, and Luke S. Zettlemoyer.              Zettlemoyer. 2018.    Deep contextualized word rep- 
+   2017.  Allennlp:  A deep semantic natural language             resentations.   Conference  of  the  North  American 
+   processing platform.                                           Chapter of the Association for Computational Lin- 
+                                                                  guistics. 
+Marjan    Ghazvininejad,    Chris  Brockett,   Ming-Wei 
+   Chang, Bill Dolan, Jianfeng Gao, Wen-tau Yih, and           Pranav Rajpurkar,  Robin Jia,  and Percy Liang. 2018. 
+   Michel Galley. 2018. A knowledge-grounded neural               Know  what  you  don’t  know:    Unanswerable  ques- 
+   conversation model.    Association for the Advance-            tions for squad.  In Proceedings of the Association 
+   ment of Artiﬁcial Intelligence.                               for Computational Linguistics . 
+
+He He, Anusha Balakrishnan, Mihail Eric, and Percy             Pranav Rajpurkar, Jian Zhang, Konstantin Lopyrev, and 
+   Liang. 2017.   Learning symmetric collaborative di-            Percy Liang. 2016.   Squad:  100,000+ questions for 
+   alogue agents with dynamic knowledge graph em-                 machine comprehension of text.      In Proceedings of 
+   beddings.  Proceedings of the Association for Com-             Empirical  Methods  in  Natural  Language  Process- 
+   putational Linguistics .                                       ing. 
+
+Mohit Iyyer, Wen tau Yih, and Ming-Wei Chang. 2017.            Siva Reddy, Danqi Chen, and Christopher D. Manning. 
+   Search-based neural structured learning for sequen-            2018.  Coqa:  A conversational question answering 
+   tial question answering. In Proceedings of the Asso-           challenge. ArXiv . 
+   ciation for Computational Linguistics. 
+                                                               Alan Ritter, Colin Cherry, and William B. Dolan. 2011. 
+Mandar Joshi, Eunsol Choi, Daniel S. Weld, and Luke               Data-driven response generation in social media.  In 
+   Zettlemoyer. 2017.  Triviaqa: A large scale distantly          Proceedings of Empirical Methods in Natural Lan- 
+   supervised challenge dataset for reading comprehen-            guage Processing. 
+   sion.  In Proceedings of the Association for Compu- 
+   tational Linguistics.                                       Marzieh Saeidi,  Max Bartolo,  Patrick Lewis,  Sameer 
+                                                                  Signh,  Tim  Rocktschel,  Mike  Sheldon,  Guillaume 
+Tomasz    Jurczyk,   Amit   Deshmane,     and   Jinho   D.        Bouchard, and Sebastian Riedel. 2018.       Interpreta- 
+   Choi.  2018.     Analysis   of  wikipedia-based    cor-        tion of natural language rules in conversational ma- 
+   pora  for  question   answering.       arXiv   preprint        chine reading. In Proceedings of Empirical Methods 
+   arXiv:abs/1801.02073.                                          in Natural Language Processing. 
+﻿Amrita   Saha,   Vardaan   Pahuja,   Mitesh  M   Khapra, 
+   Karthik   Sankaranarayanan,     and  Sarath  Chandar. 
+   2018.  Complex sequential question answering:  To- 
+   wards learning to converse over linked question an- 
+   swer pairs with a knowledge graph.      In Association 
+  for the Advancement of Artiﬁcial Intelligence . 
+
+Minjoon Seo, Aniruddha Kembhavi, Ali Farhadi, and 
+   Hannaneh Hajishirzi. 2016.     Bidirectional attention 
+   ﬂow  for  machine  comprehension.      Proceedings  of 
+   the International Conference on Learning Represen- 
+   tations. 
+
+Manfred     Stede    and    David    Schlangen.     2004. 
+   Information-seeking    chat:   Dialogues    driven  by 
+   topic-structure.  In Eighth workshop on the seman- 
+   tics and pragmatics of dialogue; SemDial. 
+
+Fabian  M.  Suchanek,    Gjergji  Kasneci,  and  Gerhard 
+   Weikum.  2007.    Yago:   a  core  of  semantic  knowl- 
+   edge.  In Proceedings of the World Wide Web Con- 
+  ference . 
+
+A. Talmor and J. Berant. 2018. The web as knowledge- 
+   base for answering complex questions.       In  Confer- 
+   ence of the North American Chapter of the Associa- 
+   tion for Computational Linguistics. 
+
+Adam Trischler, Tong Wang, Xingdi Yuan, Justin Har- 
+   ris,  Alessandro Sordoni,  Philip Bachman,  and Ka- 
+   heer Suleman. 2016.    Newsqa:  A machine compre- 
+   hension dataset. arXiv preprint arXiv:1611.09830. 

@@ -1,0 +1,625 @@
+﻿                                   Hierarchical Context Tagging for Utterance Rewriting 
+
+                                               1*                     2‡                 2               2                      1 
+                                   Lisa Jin      , Linfeng Song          , Lifeng Jin , Dong Yu  , Daniel Gildea 
+                                                       1University of Rochester, Rochester, NY, USA 
+                                                            2Tencent AI Lab, Bellevue, WA, USA 
+                               ljin14@cs.rochester.edu, flfsong, lifengjin, dyug@tencent.com, gildea@cs.rochester.edu 
+
+2                                      Abstract                                         Turn    Utterance 
+2 
+0            Utterance rewriting aims to recover coreferences and omit-                   1     Why did Federer withdraw from the tournament? 
+2            ted information from the latest turn of a multi-turn dialogue.               2     He injured his back in yesterday’s match. 
+             Recently, methods that tag rather than linearly generate se-                 3     Did he have any other injuries? 
+ g 
+             quences have proven stronger in both in- and out-of-domain                    ∗ 
+ u                                                                                       3      Did Federer have any other injuries besides his back? 
+             rewriting  settings.  This  is  due  to  a  tagger’s  smaller  search 
+A            space as it can only copy tokens from the dialogue context. 
+             However, these methods may suffer from low coverage when                Table 1: Sample dialogue for utterance rewriting. Turns  1– 
+7            phrases that must be added to a source utterance cannot be              2 are the context, 3 is the source, and 3∗  is the target. The 
+]            covered by a single context span. This can occur in languages           target is a context-independent rewrite of the source. 
+L            like English that introduce tokens such as prepositions into 
+C            the rewrite for grammaticality. We propose a hierarchical con- 
+   .         text tagger (HCT) that mitigates this issue by predicting slot- 
+ s           ted rules (e.g., “besides  ”) whose slots are later ﬁlled with             Much past work (Pan et al. 2019; Elgohary, Peskov, and 
+ c           context spans. HCT (i) tags the source string with token-level          Boyd-Graber  2019)  on  this  task  frames  it  as  a  standard 
+[            edit actions and slotted rules and (ii) ﬁlls in the resulting rule      sequence-to-sequence (seq-to-seq) problem, applying RNNs 
+             slots with spans from the dialogue context. This rule tagging           or  Transformers.  This  approach  requires  re-predicting  to- 
+2 
+ v           allows HCT to add out-of-context tokens and multiple spans              kens shared between source and target utterances. To ease 
+8            at once; we further cluster the rules to truncate the long tail         the redundancy, models may include a copy mechanism (Gu 
+1            of the rule distribution. Experiments on several benchmarks             et al. 2016; See, Liu, and Manning 2017) that supports copy- 
+2            show that HCT can outperform state-of-the-art rewriting sys-            ing source tokens besides drawing from a separate vocabu- 
+             tems by ∼2 BLEU points. 
+1                                                                                    lary. Yet generating all target tokens from scratch remains a 
+1                                                                                    burden. Perhaps as a result, these early efforts do not gen- 
+6.                              1    Introduction                                    eralize well between data domains. For instance, Hao et al. 
+0         Modeling dialogue between humans and machines has long                     (2021) report a drop of 28 BLEU after transfer between two 
+2         been an important research direction with high commercial                  Chinese rewriting datasets (Su et al. 2019; Pan et al. 2019). 
+2         value.  Such  tasks  include  dialogue  response  planning  (Li               To exploit overlaps between source and target utterances, 
+ :        et al. 2016), question answering (Reddy, Chen, and Manning                 later  work  converts  rewrite  generation  into  source  editing 
+ v 
+i         2019) and semantic parsing in conversational settings (Yu                  through sequence tagging. This tagging vastly simpliﬁes the 
+X         et al. 2019). Recent advances in deep learning and language                learning problem: predict a few ﬁxed-length tag sequences, 
+ r        model pre-training have greatly improved performance on                    each with a small vocabulary. Hao et al. (2021) propose a 
+ a        many  sentence-level  tasks.  However,  machines  are  often               system that predicts edit actions to (i) keep or delete a source 
+          challenged  by  coreference,  anaphora,  and  ellipsis  that  are          token and (ii) optionally add  a context span before the to- 
+          common in longer form conversations. Utterance rewriting                   ken. They rewrite Chinese datasets, where most targets can 
+          (Kumar and Joshi 2017; Su et al. 2019; Elgohary, Peskov,                   be covered by adding at most one context span per source 
+          and Boyd-Graber 2019) has been proposed to resolve these                   token. Unfortunately, their single-span tagger is too brittle 
+          references  locally  by  editing  dialogues  turn-by-turn  to  in-         to insert out-of-context tokens or a series of non-contiguous 
+          clude past context. This way, models need only focus on the                spans, leading to low target phrase coverage. 
+          last rewritten dialogue turn. Self-contained utterances also                  Instead of separating edit action tagging from span inser- 
+          let models leverage sentence-level semantic parsers (Zhang                 tion, Liu et al. (2020) predict a word-level edit matrix be- 
+          et al. 2019) for dialogue understanding.                                   tween  context-source  pairs.  In  contrast  to  Hao  et  al.,  this 
+              *Work done during an internship at Tencent AI Lab.                     approach can add arbitrary non-contiguous context phrases 
+              ‡Corresponding author.                                                 before each source token. Though it may cover more target 
+          Copyright © 2022, Association for the Advancement of Artiﬁcial             phrases, an edit matrix involves O(m) times more tags than 
+          Intelligence (www.aaai.org). All rights reserved.                          a sequence for m context tokens. Its ﬂexibility also makes 
+﻿it easier to produce ungrammatical outputs, since any sub-                                                                                 Span Predictor 
+set  of  context  tokens  can  be  added  to  the  source.  Finally,                             2                                 2               3 
+Huang et al. (2021) combine a source sequence tagger with                          Action Tagger   Span Predictor    Action Tagger  Rule Tagger 
+an LSTM-based decoder. However, reverting back to a seq- 
+to-seq approach introduces the same large search space issue 
+that sequence tagging was designed to avoid.                                                    Ex          Ec                   Ex           Ec 
+   To predict added phrases, we would like to keep the small 
+search space of a span predictor while extending it to (i) non-                           1          BERT                   1         BERT 
+contiguous context spans and (ii) tokens missing from the 
+context altogether. For (i), we ﬁrst build a multi-span tag-                                          c; x                             c; x 
+ger (MST) that can autoregressively predict several context 
+                                                                                             (a) MST                              (b) HCT 
+spans per source token. We use a syntax-guided method to 
+automatically extract multi-span labels per target phrase. We                                   Figure 1: Architecture comparison. 
+further propose a hierarchical context tagger (HCT) that pre- 
+dicts a slotted rule per added phrase before ﬁlling the slots 
+with spans. The slotted rules are learnt from training data                      Action Tagger         MST tags source token xi         with a keep or 
+and  address  (ii)  since  they  can  include  out-of-context  to-               delete action by linearly projecting its embedding ei             2Rd , 
+kens (e.g., determiners and prepositions). By conditioning                       the ith row of Ex : 
+a multi-span predictor on a small set of slotted rules, HCT 
+can achieve higher phrase coverage than MST. By ﬁrst plan-                                        p (ai  jx ) = Softmax(W  e );i  a  i                (2) 
+ning rules and then realizing their slots, HCT dramatically                                         2 ×d 
+enhances the performance gains of MST.1                                          where Wa      2R         is a learned parameter matrix. 
+   MST reaches the best baseline performance for an open-                        Span Predictor         The span predictor outputs at most l spans 
+domain query rewriting task and is competitive on simpler                        fs   g  from context c to insert before each source token 
+                                                                                    ij  j ≤l 
+benchmarks in English and Chinese (Su et al. 2019). HCT                          x . It predicts these spans autoregressively; the jth span s 
+                                                                                   i                                                                    ij 
+achieves state-of-the-art results two of the three benchmarks. 
+                                                                                 depends on all previous spans fsij0 g  at position i:j 0 <j 
+It improves by 1.9 and 2.7 BLEU on CANARD (Elgohary, 
+Peskov, and Boyd-Graber 2019) and MUDOCO (Tseng et al.                                     p (sij  jc; x  ; j) = MSTi   s (c; x  ; fsi ij0 g  ):j 0 <j (3) 
+2021). In terms of robustness, it outperforms strong domain 
+                                                                                 We model generation of span sij           as predicting its start and 
+adaptation baselines on MUDOCO . 
+                                                                                 end  indices  in  context  c.  These  two  indices  are  captured 
+                                                                                 through separate distributions over positions of c, given to- 
+                   2    Multi-Span Tagger                                        ken x . Speciﬁcally, we apply additive attention (Bahdanau, 
+                                                                                        i 
+Our initial model balances between high coverage of target                       Cho, and Bengio 2015) to let source embedding ei  attend to 
+strings and a small model search space. RaST (Hao et al.                         all context embedding rows of E  . For example, the jth start 
+                                                                                                                         c 
+2021) achieves the latter by allowing only one context span                      index at source position i is predicted as 
+to be added before each source token. In contrast, RUN (Liu 
+et al. 2020) sacriﬁces search space for higher coverage by                                       p (s"  jc; x  ; j) = Attn" (E  ; u     );            (4) 
+                                                                                                     ij       i                  c    ij 
+letting any subset of the context string replace or precede a 
+source span. We ﬁrst propose a multi-span tagger (MST) that                      where the " indicates the start index distribution. The end 
+expands RaST’s coverage and shrinks RUN’s search space.                          index (#) is analogous in form. The joint probability of all 
+   As seen in Figure 1a, MST is composed of an action tag-                       spans fsij g  at source index i, denoted by s , isj ≤l  i 
+ger  on  a  source  sequence  and  a  semi-autoregressive  span                                                       l 
+predictor  over  context  utterances.  It  takes  two  token  se-                                 p (s  jc; x ) = Y p (s        jc; x );              (5) 
+
+                                                                                                      i       i              ij       i 
+quences  as  inputs:  source  x      =   (x1 ; : : : ; xn )  and  context                                           j =1 
+c  =  (c  ; : : : ; c1 m ). For each source token, the action tagger 
+decides whether or not to keep it—deleted tokens can later                       where 
+be replaced with context spans from the span predictor. In                               p (s    jc; x ) = p (s"    jc; x  ; j)p (s#  jc; x  ; j): 
+parallel, the multi-span predictor generates a variable-length                               ij       i          ij       i        ij       i 
+sequence of context spans to insert before each source token.                       Because  sij    depends on past spans indexed by j 0            <  j, 
+Encoder       We adopt BERT (Devlin et al. 2019) as our en-                      the span predictor is considered semi-autoregressive for each 
+coder. The tokens from context utterances c are concatenated                     source index i. Span prediction continues until either j  = l 
+with source x and fed into the encoder:                                          or s"   is a stop symbol (i.e., 0), which can be predicted at 
+                                                                                      ij 
+                                                                                 j  = 0 for an empty span. A span index at step j depends on 
+                       E  ; Ec x = BERT(c; x);                       (1) 
+                                                                                 the attention distribution over context tokens at step j  −1: 
+                    m ×d                   n ×d 
+where  Ec     2 R         and  Ex    2 R         are  the  resulting  d-                                         
+dimensional  contextualized  embeddings.  This  way,  global                                    uij  = ReLU       Wu     uij ; ui(j −1)   ;          (6a) 
+information from c and x is encoded into both Ec  and Ex .                                      ^         X 
+                                                                                                uij  =           αi(j −1)k  ·ek ;                    (6b) 
+     1Our code is available at https://github.com/lisjin/hct.                                           k2[1;m] 
+﻿where αi(j −1)k  is the attention coefﬁcient2  between ck  (em-              Span Predictor        The second-level span predictor expands 
+bedded  by  e  )  and  x    and  W      2 Rd ×2d .  Similar  to  the         rule ri containing k ≥1 slots into spans si       = (si1 ; : : : ; sik ): 
+               k          i          u 
+notion of coverage in machine translation (Tu et al. 2016), 
+                                                                                 p (sij jc; x  ; r ; j) = HCTi i 2 (c; x  ; r ; fsi i ij0 g  );j 0 <j (11) 
+this helps maintain awareness of past attention distributions. 
+                                                                             where  1  ≤ j     ≤ k. Unlike MST, HCT learns rule-speciﬁc 
+Optimization       MST is trained to minimize cross-entropy 
+                                                                             slot embeddings to anchor each span to a rule r . Instead ofi 
+over gold actions a and spans s: 
+                                                                             conditioning spans si  on all tokens x and rules r, we ﬁnd it 
+                        n 
+                       X 
+                                                                             sufﬁcent to restrict it to a single xi  and r .i 
+             L = −  log p (ae      i jx )p (si i jc; x ):i        (7)           To  condition  its  span  predictor  on  tagged  rules,  HCT 
+                       i=1                                                   learns  contextualized  rule  embeddings  using  the  same  in- 
+Since MST runs in parallel over source tokens, output se-                    put  token  BERT  encoder.  Slots  at  the  same  relative  posi- 
+quences may be disjointed. MST optimizes sentence-level                      tion  across  rules  are  represented  by  the  same  special  slot 
+BLEU under an RL objective (Chen and Cherry 2014) to en-                     token. For example, the rule “         and    ” is assigned the to- 
+courage more ﬂuent predictions. Besides minimizing cross-                    kens ( [SL0], and,       [SL1]), whereas the rule “         ” is sim- 
+entropy in Eq. 7, MST maximizes similarity between gold                      ply  [SL0]. Embeddings of these  [SL  ]tokens are learned* 
+x∗  and sampled x^ as reward term w:                                         from scratch and allow relative positional information to be 
+                    ∗                                                        shared across rules. A special  [CLS]token is prepended to 
+  L = −∆(^x; x  ) log p (^x jc; x) = −w log p (^x jc; x)r         (8)        a rule’s token sequence before applying the BERT encoder, 
+where ∆ denotes sentence-level BLEU. In practice, we use                     and its embedding is used to represent the rule. 
+the greedily decoded x^g  as a baseline reward relative to x^ to                We bias context-source attention (Eq. 4) on a rule embed- 
+reduce variance in REINFORCE:                                                ding by updating the query embedding ei  as 
+                                 ∗              ∗                                                e  = ReLU (W         [e  ; r ]) ; 
+                  w = ∆(^x; x  ) −∆(^xg ; x  ):                                                   i                 c   i  i 
+
+This encourages the model to generate both accurate and ﬂu-                  where Wc       2 Rd ×2d   is a learned projection matrix. Eq. 4 
+ent sentences. To further stabilize gradient updates, we fol-                can then be replaced by 
+low Kiegeland and Kreutzer (2021) by scaling the rewards 
+by the minimum (min) and maximum (max) r values in the                                    p (s"  jc; x  ; r ; j) = Attn"  (E  ; u   ) :       (12) 
+                                                                                              ij       i  i                  c    ij 
+current batch: r  = (r −min)=(max −min). This provides 
+batch-level normalization across rewards.                                       We note that HCT’s nested phrase predictor can also be 
+   The  ﬁnal  loss  is  a  weighted  average  over  cross-entropy            seen as learning a grammar over inserted rules. Each source 
+and RL losses in Eqs. 7 and 8:                                               token is preceded by a start symbol that can be expanded into 
+                                                                             some slotted rule. Rules come from a ﬁxed vocabulary and 
+                     L= (1 −λ)L + λL ;e       r                   (9)        take the form of a sequence of terminal tokens and/or slots 
+where λ is a scalar weight empirically set to 0:5.                           (e.g., “   by    ” or “in   ”). In contrast, slots are nonterminals 
+                                                                             that can only be rewritten as terminals from the context ut- 
+           3    Hierarchical Context Tagger                                  terances (i.e., spans). While slotted rules are produced from 
+                                                                             start symbols in a roughly context-free way—conditioned on 
+While MST supports more ﬂexible context span insertion,                      the original source tokens—terminal spans within a rule are 
+it can not recover tokens that are missing from the context                  not. Spans in the same rule are predicted autoregressively to 
+(e.g., prepositions). We propose a hierarchical context tagger               support coherency of successive spans. 
+(HCT) that uses automatically extracted rules to ﬁll this gap. 
+   As shown in Figure 1b, HCT adopts the BERT encoder                        Optimization        Following Eq. 7, HCT’s loss is: 
+(Eq.  1)  and  action  tagger  (Eq.  2)  from  MST.  In  addition,                         n 
+HCT  includes  a  rule  tagger  that  chooses  which  (possibly                           X 
+                                                                                L = −  log p (ae       i jx )p (ri i jx )p (si i jc; x  ; r );i i (13) 
+empty) slotted rule to insert before each source token. HCT                               i=1 
+is composed of two levels: both action and rule taggers run 
+in parallel at the ﬁrst level, then the second level span pre-               where p (si   jc; x  ; r ) is analogous to Eq. 5. HCT optimizesi i 
+dictor takes tagged rules as inputs. Since the span predictor                the same RL objective as MST by replacing p (^x             j c; x) in 
+ﬁlls in a known number of slots per rule, it no longer needs                 Eq. 8 with p (^x jc; x; r). Its total loss is the same as Eq. 9. 
+to produce stop symbols as it does in MST (Eq. 3). 
+                                                                                  4    Automatic Label and Rule Extraction 
+Rule Tagger       The rule tagger linearly projects the embed- 
+ding of source token xi  to choose a rule to insert before it:               Since most datasets for utterance rewriting do not provide 
+                                                                             alignments  between  target  phrases  and  context  spans,  we 
+                 p (ri jx ) = Softmax(W  e );i r  i              (10)        apply methods to extract them automatically. The LCS algo- 
+where Wr  parameterizes a rule classiﬁer of p rules that in-                 rithm extracts actions and context-target alignments for span 
+cludes the null rule ? for an empty insertion. The rule set is               insertions. A bottom-up syntactic method attempts to align 
+automatically extracted from training data.                                  phrases that LCS failed to ﬁnd context spans for. While these 
+                                                                             alignment methods are shared by MST and HCT, only HCT 
+    2Details can be found in Appendix A.                                     depends on rule extraction. 
+﻿                 why    did  federer  withdraw    : : : ? [SEP]   he   injured  his  back    . . .                       1                       1 
+   Context c       1     2      3          4      5–7  8     9     10    11      12    13   14–18                        2                       2 
+                                                                                                          Span start     3          Span end     3 
+                                                                                                                         n                       n 
+                        1      2        1     1     1        1                           3 
+                        K      D       K      K     K        K                           K                                           1   ? 
+    Source x           did     he     have  any   other  injuries                        ?              Action    K          Rule    2 
+  Rewrite x∗           did  federer   have  any   other  injuries  besides   his  back   ?                        D                  3   besides 
+                                3                                             12    13                                               n 
+
+Figure 2: HCT sample run. After encoding, every source token xi  is tagged with an action ai  and rule r . Context span(s) for xi                     i 
+are then predicted based on ri  and cross-attention between source and context embeddings. For instance, x3                        = “he” is tagged 
+with a2  = delete and rule r2  =        . The slot in r2  is ﬁlled with the c span s2  = (3; 3) that contains “federer”. 
+
+    x∗   [BOS]  the  puppy    sleeps  well    at    night  now    .            Algorithm 1: Target alignment to context spans 
+
+                                                                                Require:  Target subtree ttr, context string c 
+                                                                               Ensure:     Context spans sps = [s  ; : : : ; s ]1 c 
+     x   [BOS]    it  sleeps   well     ,  mostly     at   night  . 
+                                                                                 1:  procedure DESCENDTREE(ttr; i; k; c) 
+                                                                                 2:      . Find n-length span s0  of c matching ttr [i; k] 
+        (a) Token-aligned sentences to illustrate LCS usage. 
+                                                                                          0 
+                                              S                                  3:      s ; n  ALIGN SPAN (ttr; i; k; c) 
+                                                                                 4:      sps; n sum   [ ]; 0 
+               S 
+                                                                                 5:      for all (i2; k2) 2ttr:children do 
+                                      NP            VP                           6:           ch sps; n2  DESCENDTREE (ttr; i2; k2; c) 
+       NP            VP                                                          7:           sps  sps ⊕ch sps 
+                                     PRP     VBD         NP                      8:           n  sum  n  sum + n2 
+   DT      NN     sleep . . .                                                    9:      if n  sum > n then        . Adopt best spans of children 
+                                      we     adopt    DT    NN                  10:           return sps; n sum 
+   the    puppy                                                                                     0 
+                                                                                11:      return [s ]; n 
+                                                       a   puppy                12:  sps; n  DESCENDTREE (ttr; 0; jttr:leaves j; c) 
+
+(b) Subtree of missing target (left) and that of the context (right). 
+Note that both strings are lemmatized. 
+                                                                                Syntax-Guided Phrase Alignment 
+ Figure 3: Examples of automatic action and span labeling. 
+                                                                               Unaligned phrases are common in datasets like CANARD, 
+                                                                                where only ∼42% of dialogue utterances are free from such 
+LCS Action and Phrase Alignment                                                phrases.  We  extract  context  spans  that  partially  cover  the 
+To annotate actions and phrases added to source x, we com-                     phrases for additional model supervision during training. To 
+pute the longest common subsequence (LCS) between x and                         do so, we lemmatize (Manning et al. 2014) the unaligned 
+target utterance x∗     =  (x   ; : : : ; x ). The LCS algorithm re-           phrase and the context, then try to align syntactic spans of 
+                              1         l 
+lies on dynamic programming and runs in time O(nl). We                         the target phrase to context spans. For example, “the puppy” 
+traverse token alignment pairs in LCS n-grams from left to                     may  be  missing  from  the  context  but  “puppy”  aligns  to 
+right, extracting tags based their positions in x∗  and x. Fig-                 a  span  (Figure  3b,  right).  Each  target  span  must  perfectly 
+ure 3a shows an example alignment. Concretely, if the align-                   match  some  context  span,  and  we  ﬁnd  the  set  of  aligned 
+ment pairs are                                                                  spans with highest coverage of the unaligned target phrase. 
+1.  adjacent in both sequences: keep the aligned tokens (e.g.,                  In HCT, the target tokens that remain unaligned to a context 
+    “sleeps well”).                                                             span can be covered by tokens in an extracted rule. 
+2.  only adjacent in x: keep the aligned tokens (e.g., “night                      Searching only for syntactic spans lets us avoid naıvely¨ 
+    .”), add the phrase between pairs in x∗  (“now”).                           exploring all possible splits of the target phrase. Span-level 
+                          ∗                                                    instead  of  purely  token-level  alignment  (similar  to  RUN) 
+3.  only adjacent in x     : keep the aligned tokens (e.g., “well 
+                                                                                also limits how many insertions the model must predict per 
+    at”) and delete tokens between pairs in x (“, mostly”). 
+                                                                               phrase. Furthermore, we align the lemmatized target phrase 
+4.  adjacent in neither x nor x∗ : keep the aligned tokens (e.g.,               and context strings to ignore inﬂection changes. This way, 
+    “[BOS]  sleeps”)  and  delete  tokens  between  pairs  in  x               target tokens inﬂected differently from those in the context 
+    (“it”), add those between pairs in x∗  (“the puppy”).                       (e.g.,  “sleeps”  and  “slept”)  map  to  the  same  lemma  (e.g., 
+
+This produces the desired actions a and a list of unaligned                     “sleep”) and can still align. 
+target phrases that map to context spans. Phrases that can be                     For each missing phrase, we parse (Kitaev, Cao, and Klein 
+                                                                                                                                               ∗ 
+found as single context spans are kept, while the remaining                     2019) the constituency tree of its target utterance x  , then 
+ones are searched for in the next step.                                        isolate the smallest subtree ttr covering it (e.g., left subtree 
+﻿               B1       B2       B4      R1       R2       RL                      Calling       Messag.        Music           All 
+
+  Pro-Sub     60:4     55:3     47:4    73:1     63:7     73:9                    B4     EM     B4     EM      B4    EM      B4    EM 
+  Ptr-Gen     67:2     60:3     50:2     78:9    62:9     74:9 
+                                                                         Joint   84:3   77:7    83:1   68:8   61:8   40:9   80:4   69:3 
+  RUN         70:5     61:2     49:1     79:1    61:2     74:7 
+                                                                         RaST    83:3   75:2    82:0   69:1   66:1   44:6   80:2   68:5 
+  RaST        53:5     47:6     38:1     62:7    50:5     61:9 
+                                                                         MST     82:9   73:6    81:4   64:7   64:4   40:2   81:2   65:8 
+  MST         66:6     59:9     48:7     79:5    64:1     79:0 
+                                                                         HCT     86:3    76:3   84:0  69:8   71:8    47:3   83:1   69:7 
+  HCT         68:7     62:3     52:1    80:0     66:5     79:4 
+                                                                           -RL   86:1    75:9  84:2    68:6   70:7   45:6   84:1   69:2 
+
+Table  2:  BLEU-n  (Bn)  and  ROUGE-n=L  (Rn=L )  on  CA-               Table 3: BLEU-4 (B  ) and exact match accuracy (EM) on 
+                                                                                               4 
+NARD. Pro-Sub, Ptr-Gen, and RUN results are drawn from 
+                                                                        MUDOCO . Only three of the six domains are shown. The 
+their respective works. 
+                                                                        “-RL” line ablates BLEU rewards under an RL objective. 
+
+of Figure 3b). Next, we iterate over subtree ttr to ﬁnd the 
+                                                                        the glue rules that match their slot counts. 
+context spans sps that most overlap with the target phrase 
+(Alg. 1). We ﬁrst try to match the current target constituent’s 
+span [i; k] to a span in context c (line 2), where n is the char-                            5    Experiments 
+acter count of the matching spans’ strings—0 if no match is             We evaluate HCT on several multi-turn utterance rewriting 
+found. We then ﬁnd the best spans ch sps covering the con-              datasets—two in English and one in Chinese. 
+stituent’s children (lines 3–7). If their summed match lengths 
+n  sum is greater than n, then the children’s spans replace             Setup 
+the constituent’s (lines 8–10). The result is a list of the best-       Datasets     CANARD (Elgohary, Peskov, and Boyd-Graber 
+matching context spans per unaligned target phrase.                     2019) is derived from QUAC (Choi et al. 2018), a question 
+                                                                        answering  dialogue  dataset  about  Wikipedia  articles.  The 
+Rule Extraction and Clustering                                          ﬁrst two utterances are usually an article’s title and section 
+We extract rules from the single- or multi-span alignments              heading. Next is an exchange between a student, who asks 
+from the previous two subsections, where each span maps                 questions to learn about the text, and a teacher, who answers 
+to a rule slot. Recall that slotted rules can (i) bind together         questions by providing text excerpts. 
+multiple spans in the same target phrase and (ii) include out-             MUDOCO (Tseng et al. 2021) includes conversations be- 
+of-context target tokens. For (i), rules consist entirely of slots      tween a system and user on multiple domains (e.g., calling 
+(e.g., “    ” for k = 2), resembling glue rules introduced in           or  news).  Notably,  it  is  about  half  the  size  of  CANARD 
+machine translation (Chiang 2005). Rules in (ii) arise when a           and contains much shorter dialogues. Furthermore, the ma- 
+phrase maps to non-contiguous context spans; the uncovered              jority of its dialogues require no edits, in contrast to  CA- 
+target sub-phrases are left as-is in the rule (e.g., “the” in rule      NARD. Its relative simplicity may reﬂect the task-oriented 
+“the   ”).                                                              rather than information-seeking nature of its dialogues. 
+   Some rules extracted from the training set may be rare, ex-             REWRITE     (Su  et  al.  2019)  contains  Chinese  conversa- 
+isting in the long tail of the rule distribution. To concentrate        tional dialogues crawled from social media platforms. It is 
+the  rule  vocabulary  on  higher  frequency  rules,  we  cluster       comparable in size to MUDOCO, yet virtually all of its tar- 
+lexically similar rules and map low-frequency rules to high-            gets differ from the source utterances. Since Chinese lacks 
+frequency ones (e.g., “in addition to    ” !“in addition      ”).       inﬂection  and  has  fewer  function  words  than  English,  the 
+Though this adds noise to low-frequency rules, we assert that           majority of phrases (87:57% of REWRITE  dialogues) added 
+the cost is outweighed by reducing the rule vocabulary size.            to REWRITE  sources can map to single context spans. 
+   We  apply  afﬁnity  propagation  (Frey  and  Dueck  2007) 
+                                                                        Baselines    We compare against results reported in the fol- 
+clustering on the negative token-level LCS distance of rules. 
+                                                                        lowing baseline systems. RaST (Hao et al. 2021) can be seen 
+We use LCS rather than Levenshtein distance to disallow to- 
+                                                                        as a special case of MST, where the maximum number of 
+ken substitutions that can unevenly affect short rules. A rule 
+                                                                        rule slots l = 1. Pro-Sub is a simple baseline from Elgohary, 
+slot counts as a single token, and we normalize the LCS dis- 
+                                                                        Peskov, and Boyd-Graber (2019) that replaces the ﬁrst pro- 
+tance to fall between 0 and 1. Afﬁnity propagation is ideal 
+                                                                        noun in a source with the main entity of the dialogue (e.g., 
+as it does not require tuning the number of clusters. Brieﬂy, 
+                                                                        article title). Ptr-Gen is the LSTM-based hybrid pointer gen- 
+it iteratively clusters rules based on their suitability with ex- 
+                                                                        erator network of See, Liu, and Manning (2017). RUN is the 
+emplars, or representative points. The suitability of a point i 
+                                                         0              edit matrix tagging approach by Liu et al. (2020). It has an 
+and exemplar k depends both on other exemplars k          of the 
+                                0                                       LSTM-based encoder and applies a semantic segmentation 
+same point and other points i    of the same exemplar. 
+                                                                        network to tag the edit matrix. Joint is the coreference reso- 
+   After clustering, we further ﬁlter the rule clusters based           lution and query rewriting model from Tseng et al. (2021). 
+on the proportion of data points that each cluster covers. If a 
+representative rule falls below a preset threshold (e.g., 0.5%          Evaluation     We  measure  utterance  rewriting  quality  via 
+of the points), then all rules in the cluster are labeled with          widely used automatic metrics: BLEU, ROUGE, and EM. 
+﻿            Calling       Messag.         Music           All                          B1      B2      B4      R1      R2      RL      EM 
+
+          B4     EM      B4     EM      B4     EM     B4     EM              RUN      93:5    90:9    85:5    95:8    90:3     91:3    65:1 
+                                                                             RaST     90:5    88:3    83:6    94:1     88:9    92:9    63:4 
+ RaST    84:7    74:9   80:5    66:7   61:9   39:5    81:6   67:1 
+                                                                             MST      92:9    90:1    84:2    94:7     88:9    93:1    62:2 
+ MST     84:1    74:0   79:6    65:0   62:6   39:5    81:7   66:0 
+                                                                             HCT      92:7    90:2    85:1     94:4   89:3    93:5     65:3 
+ HCT     86:0    75:9   83:4   69:1    63:2   40:9   82:8    68:4 
+
+                                                                             Table 5: BLEU, ROUGE, and EM metrics on REWRITE . 
+Table  4:  BLEU-4  (B  )  and  EM  on  MUDOCO  for  models4 
+trained on the calling domain only. 
+                                                                                  25                  24:9 
+
+                                                                                                      (24) 
+
+The   BLEU     (Papineni    et  al. 2002)    score   between    the                    24:5 
+predicted   and   gold  target  utterances   is  reported   on  all         M   24:5    (43) 
+datasets.  For  CANARD  and  REWRITE ,  we  add  BLEU-n                     E 
+and ROUGE-n for n  2f1; 2gto evaluate smaller n-grams,                                                              24 
+                                                                                  24 
+in addition to ROUGE-L (Lin and Hovy 2002). EM refers to                                                           (19)              23:8 
+string-level exact match accuracy and is the least forgiving.                                                                        (13) 
+
+Implementation details        We use the uncased and Chinese                           0:2       0:4        0:6       0:8        1 
+variants of BERT-base (Wolf et al. 2020) as the respective                              Lower bound per-rule phrase coverage (%) 
+encoders for English and Chinese experiments. Adam is used 
+to optimize the full model with a learning rate of 1 ×10−5                 Figure  4:  Effect  of  rule  clustering  threshold  parameter  on 
+for CANARD and MUDOCO and 2 ×10−5  for REWRITE .                           EM for CANARD. Rule count is shown in parentheses. 
+We apply early stopping after 15 epochs once the develop- 
+ment set BLEU-4 stops growing three epochs in a row. 
+                                                                           well on cross-domain Chinese utterance rewriting, it is use- 
+Results                                                                    ful for domain adaptation evaluation. HCT generalizes espe- 
+CANARD          As shown in Table 2, HCT achieves the high-                cially well on the messaging and music domains; compared 
+est score on nearly all query rewriting metrics. It surpasses              to RaST, it gains 2.9 BLEU-4 and 2.4 EM points for the for- 
+the previous top model, Ptr-Gen, by margins of 1.9 BLEU-                   mer and 1.3 BLEU-4 and 1.4 EM for the latter. On the full 
+4 and 4.5 ROUGE-L. By extension, it exceeds the edit ma-                   dataset,  HCT  achieves  a  1.3  higher  EM  score  than  RaST. 
+trix and sequence tagger baselines of RUN, RaST, and MST.                  This is especially surprising given that HCT was trained on 
+We note that adding adding multi-span prediction between                   rules extracted only from the calling domain; its ability to 
+RaST and MST provides a sizeable performance boost: 10.6                   generalize these rules to other domains is promising. 
+BLEU-4 and 17.1 ROUGE-L. Adding hierarchy to MST via 
+                                                                           REWRITE        As a ﬁnal benchmark, we consider how well 
+HCT’s rule predictor gives a boost of 3.4 BLEU-4. The ex- 
+                                                                           HCT can rewrite utterances in a different language like Chi- 
+pressivity of multi-span tagging and structure of rule predic- 
+                                                                           nese. The REWRITE dataset is a challenging setting for HCT 
+tion appear to boost rewrite quality. 
+                                                                           since over 90% of its dialogues can be covered using single- 
+MUDO CO        Table    3  summarizes     rewriting    results  for        span  insertions  from  the  context;  this  is  likely  due  to  lin- 
+multi-domain coreference utterances. Scores are grouped by                 guistic differences between Chinese and English. Thus, the 
+the main domains—calling, messaging, and music—that re-                    better  expressivity  offered  by  a  multi-span  predictor  only 
+spectively cover about 54%, 20%, and 14% of the dataset.                   beneﬁts a small proportion of the examples. However, Ta- 
+Overall, HCT outperforms the Joint baseline of Tseng et al.                ble 5 shows that HCT scores 1.5 BLEU-4 and 1.9 EM points 
+(2021) by 2.7 BLEU-4. Within the smaller messaging and                     above  RaST.  Compared  to  RUN,  it  achieves  a  2.2  higher 
+music domains, HCT scores 1 and 6.4 EM points higher than                  ROUGE-L  score.  RUN  may  score  higher  on  metrics  over 
+Joint. The trend holds to a lesser degree for the RaST base-               small n-grams due to its addition of a ﬁxed set of unseen 
+line as well. Thus, HCT generalizes even better on lower-                  tokens to each context, improving target token coverage. 
+data domains than the simpler baselines of RaST and MST. 
+This suggests that HCT’s slotted rules improve data cover-                 Analysis 
+age without hurting model robustness across domains.                       Here we analyze how properties of rule vocabularies affect 
+   We also use MUDOCO as a testbed for domain adaptation                   HCT’s rewriting performance. We also examine a few gen- 
+experiments. In particular, we focus on zero-shot general-                 erated rewrites to compare model behavior. 
+ization of models on unseen data domains. We train models 
+on the calling domain only and evaluate on the full dataset                Rule vocabulary       An ideal rule vocabulary will maximize 
+that includes ﬁve unseen domains. Besides the three shown                  phrase coverage while minimizing rule quantity. Recall that 
+in Table 4, the full  MUDOCO  dataset also contains news,                  after clustering rules extracted from the data, we ﬁlter out 
+reminders,  and  weather  domains.  Since  RaST  generalizes               rare  rules that  fall below   a  certain  frequency    threshold. 
+﻿  1                 9      by               17   for 
+  2      ’s         10     than             18   in                                               MUDOCO                    REWRITE 
+  3                 11     than             19   in 
+  4         ’       12   aside from         20   of                                           P        R       F1       P        R       F1 
+  5         ’s      13   besides            21   other than 
+                                                                                   RaST      82:9    83:4     83:1    83:8      76:6    80:0 
+  6         ’s      14   besides            22   other than 
+                                                                                   MST       82:9    80:4     81:6     80:7     76:7    78:6 
+  7                 15   besides            23   the 
+                                                                                   HCT      85:1     84:2     84:7     83:6    79:8     81:7 
+  8           ’s    16   by                 24   to 
+
+        Table 6: HCT rule vocabulary for CANARD. 
+                                                                                 Table 8: SRL evaluation on MUDOCO and REWRITE . 
+
+  1                      5                        9   okay 
+  2      ’s              6         ’s            10    song                                        6    Related Work 
+  3      ,               7    of                 11   the 
+                                                                             Iterative reﬁnement         Instead of generating text in a sin- 
+  4      ,   ,           8    of                 12   the 
+                                                                             gle pass, iterative approaches repeatedly edit an output se- 
+                     Table 7: For MUDOCO .                                   quence. This applies to post-editing in machine translation 
+                                                                             (Novak, Auli, and Grangier 2016; Xia et al. 2017; Grangier 
+                                                                             and Auli 2018), allowing humans to reﬁne hypotheses with a 
+                                                                             machine’s help. These approaches have encoder-decoder ar- 
+Higher thresholds ﬁlter rules more aggressively; the points                  chitectures with two decoders. The ﬁrst decoder attends over 
+from left to right in Figure 4 map to 43, 24, 19, and 13 rules.              the source string to output a hypothesis, while the second at- 
+Based on the slight bump in EM between 43 and 24 rules,                      tends to both the source and hypothesis to reﬁne the latter. In 
+too many low-frequency rules can be harmful. Yet EM drops                    contrast, the second level of HCT depends only on the ini- 
+dramatically  after  reducing  vocabulary  size  below  24.  Al-             tial source token and predicted rule embeddings; it does not 
+though we did not fully tune it in experiments, our chosen                   re-encode the source after inserting predicted rules. 
+threshold of 0.5% looks reasonable. 
+                                                                             Retrieval-based editing         Another approach that constrains 
+   Table 6 lists 24 extracted rules from CANARD for more 
+                                                                             the search space of text generation is the retrieve-then-edit 
+insight  into  their  properties.  Generally,  we  notice  the  use 
+                                                                             framework. A model is trained to retrieve a prototype out- 
+of possessive form (e.g., “’s”), prepositions, and determin- 
+                                                                             put, then edit it to match the input context (Hashimoto et al. 
+ers. The rules also show redundancy as multiple groups of 
+                                                                             2018; Wu et al. 2019). The intent is to encourage diverse out- 
+rules have the same tokens but differing slot counts; we note 
+                                                                             puts that remain grammatical and coherent. While we have 
+that HCT’s BERT-encoded rule embeddings help it general- 
+                                                                              similar motivations, the preceding work edits prototypes us- 
+ize within groups. The rule vocabularies for MUDOCO (Ta- 
+                                                                             ing attention-based seq-to-seq models. By limiting predic- 
+ble 7) and REWRITE  are comparable to CANARD’s. Com- 
+                                                                             tion length to that of the source string, our rule tagger and 
+paring CANARD and MUDOCO rules, we observe that for- 
+                                                                              span predictor greatly reduce search space in comparison. 
+mer’s  cover  more  prepositions  phrases  such  as  “besides” 
+and “other than”. This trait reﬂects domain differences; CA-                 Coreference resolution          The utterance rewriting task of- 
+NARD dialogues are longer and require more ellipsis reso-                    ten requires coreference resolution, which has a long history 
+lution, while those in MUDOCO often involve short user re-                   of machine learning approaches. Recent neural models have 
+quests to a system. However, there are shared rules between                  eliminated  parsers  or  hand-engineered  algorithms,  instead 
+the two datasets (e.g., “     ’s”, “of   ”, and “the    ”) that show          scoring span or mention pairs using distributed representa- 
+shared patterns in missing target phrases.                                   tions (Clark and Manning 2016; Lee et al. 2017). Pretraining 
+                                                                             methods like SpanBERT (Joshi et al. 2020) reﬁne such span 
+Semantic role labeling evaluation            Since source and tar-           representations. Wu et al. (2020) extend SpanBERT to frame 
+get  strings  in  MUDOCO       and  REWRITE       often  show  high          coreference resolution as query-based span prediction. We 
+overlap, models may easily achieve high scores on n-gram                     go beyond coreferences by resolving ellipses as well. 
+matching  metrics  such  as  BLEU  and ROUGE.  We  follow 
+                                                                                                     7    Conclusion 
+Hao et al. (2021) by augmenting these metrics with evalu- 
+ation based on semantic role labeling (SRL). As SRL can                      This work proposed a hierarchical context tagger for simple, 
+be seen as a shallow version of semantic parsing, semanti-                   high coverage utterance rewriting. We ﬁrst demonstrated the 
+cally similar predictions to the target should share SRL an-                 beneﬁt of a multi-span tagger that generates spans autore- 
+notations. We apply state-of-the-art SRL models (Che et al.                  gressively  at  each  source  position.  Next,  we  showed  how 
+2021; Shi and Lin 2019) to extract the predicate-argument                    HCT improves ﬂexibility of MST’s span predictor by ﬁrst 
+structure  from  predictions  and  targets  on  MUDOCO           and         predicting  slotted  rules,  then  replacing  a  ﬁxed  number  of 
+REWRITE . We then compute precision, recall, and F1 scores                    slots with spans. While the two systems apply the same ac- 
+of  the  model-predicted  predicate-argument  spans.  Table  8               tion tagger for source token editing, HCT conditions its span 
+shows that HCT achieves signiﬁcantly higher F1 scores than                   predictor on rules for more constrained phrase insertion. We 
+RaST and MST. Interestingly, the simpler RaST model out-                     also described automatic labeling methods using LCS and 
+performs MST in terms of this span-based SRL evaluation.                      syntactic alignment, in addition to a clustering technique for 
+﻿rule  extraction.  Experiments  revealed  that  HCT  surpasses          Gu,  J.;  Lu,  Z.;  Li,  H.;  and  Li,  V.  O.  2016. Incorporat- 
+ several state-of-the-art utterance rewriting systems by large          ing copying mechanism in sequence-to-sequence learning. 
+margins. Furthermore, HCT generalizes better than simpler               In Proceedings of the 54th Annual Meeting of the Associa- 
+model variants lacking a rule tagger on unseen data domains.            tion for Computational Linguistics (Volume 1: Long Papers), 
+   HCT  has  applications  to  text  editing  tasks  with  a  high      1631–1640. 
+overlap  between  source  and  target  sequences.  These  tasks         Hao, J.; Song, L.; Wang, L.; Xu, K.; Tu, Z.; and Yu, D. 2021. 
+are plentiful and include sentence fusion, grammar correc-              Robust dialogue utterance rewriting as sequence tagging. In 
+tion, and prototype editing for machine translation. Lever-             Proceedings of the 2021 Conference on Empirical Methods 
+aging syntactic structures to further restrict tagger and span          in Natural Language Processing, 4913–4924. 
+predictor search space is an intriguing future direction.               Hashimoto,  T.  B.; Guu,  K.;  Oren,  Y.; and  Liang, P.  2018. 
+
+                                                                        A retrieve-and-edit framework for predicting structured out- 
+                         References 
+                                                                        puts.  In Proceedings of the 32nd Conference on Neural In- 
+Bahdanau, D.; Cho, K.; and Bengio, Y. 2015.         Neural ma-         formation Processing Systems . 
+chine translation by jointly learning to align and translate.           Huang, M.; Li, F.; Zou, W.; and Zhang, W. 2021.         SARG: 
+In International Conference on Learning Representations.                A novel semi autoregressive generator for multi-turn incom- 
+Che, W.; Feng, Y.; Qin, L.; and Liu, T. 2021.       N-LTP: An           plete utterance restoration. In Proceedings of the AAAI Con- 
+open-source neural language technology platform for Chi-               ference on Artiﬁcial Intelligence , 13055–13063. 
+nese.  In Proceedings of the 2021 Conference on Empirical               Joshi, M.; Chen, D.; Liu, Y.; Weld, D. S.; Zettlemoyer, L.; 
+Methods in Natural Language Processing: System Demon-                   and Levy, O. 2020.    SpanBERT: Improving pre-training by 
+strations, 42–49.                                                       representing and predicting spans. Transactions of the Asso- 
+Chen, B.; and Cherry, C. 2014. A systematic comparison of               ciation for Computational Linguistics, 8: 64–77. 
+ smoothing techniques for sentence-level BLEU. In Proceed-              Kiegeland, S.; and Kreutzer, J. 2021.     Revisiting the weak- 
+ ings of the Ninth Workshop on Statistical Machine Transla-             nesses of reinforcement learning for neural machine transla- 
+tion, 362–367.                                                          tion. In Proceedings of the 2021 Conference of the North 
+Chiang, D. 2005. A hierarchical phrase-based model for sta-             American  Chapter  of  the  Association  for  Computational 
+tistical machine translation.  In Proceedings of the 43rd An-           Linguistics: Human Language Technologies, 1673–1681. 
+nual Meeting on Association for Computational Linguistics,              Kitaev, N.; Cao, S.; and Klein, D. 2019.     Multilingual con- 
+263–270.                                                                stituency  parsing  with  self-attention  and  pre-training.  In 
+Choi, E.; He, H.; Iyyer, M.; Yatskar, M.; Yih, W.-t.; Choi,             Proceedings of the 57th Annual Meeting of the Association 
+Y.; Liang, P.; and Zettlemoyer, L. 2018.      QuAC: Question           for Computational Linguistics , 3499–3505. 
+Answering in Context.  In Proceedings of the 2018 Confer-               Kumar, V.; and Joshi, S. 2017.  Incomplete follow-up ques- 
+ence on Empirical Methods in Natural Language Process-                  tion resolution using retrieval based sequence to sequence 
+ ing, 2174–2184.                                                        learning.  In Proceedings of the 40th International ACM SI- 
+Clark,  K.;  and  Manning,  C.  D.  2016.   Improving  corefer-         GIR Conference on Research and Development in Informa- 
+ence resolution by learning entity-level distributed represen-          tion Retrieval, 705–714. 
+tations.  In Proceedings of the 54th Annual Meeting of the              Lee, K.; He, L.; Lewis, M.; and Zettlemoyer, L. 2017.  End- 
+Association for Computational Linguistics (Volume 1: Long               to-end neural coreference resolution.  In Proceedings of the 
+Papers), 643–653.                                                       2017  Conference  on  Empirical  Methods  in  Natural  Lan- 
+Devlin, J.; Chang, M.-W.; Lee, K.; and Toutanova, K. 2019.              guage Processing, 188–197. 
+BERT: Pre-training of deep bidirectional Transformers for               Li, J.; Galley, M.; Brockett, C.; Gao, J.; and Dolan, W. B. 
+language understanding.      In Proceedings of the 2019 Con-            2016.   A diversity-promoting objective function for neural 
+ference of the North American Chapter of the Association                conversation models.     In Proceedings of the 2016 Confer- 
+for Computational Linguistics: Human Language Technolo-                 ence of the North American Chapter of the Association for 
+gies, Volume 1 (Long and Short Papers), 4171–4186.                      Computational Linguistics: Human Language Technologies, 
+Elgohary, A.; Peskov, D.; and Boyd-Graber, J. 2019.         Can         110–119. 
+you unpack that? Learning to rewrite questions-in-context.              Lin, C.-Y.; and Hovy, E. 2002. Manual and automatic evalu- 
+In Proceedings of the 2019 Conference on Empirical Meth-                ation of summaries. In Proceedings of the ACL-02 Workshop 
+ods  in  Natural  Language  Processing  and  the  9th  Interna-         on Automatic Summarization, 45–51. 
+tional  Joint  Conference  on  Natural  Language  Processing            Liu, Q.; Chen, B.; Lou, J.-G.; Zhou, B.; and Zhang, D. 2020. 
+ (EMNLP-IJCNLP), 5918–5924.                                             Incomplete utterance rewriting as semantic segmentation. In 
+Frey, B. J.; and Dueck, D. 2007. Clustering by passing mes-             Proceedings of the 2020 Conference on Empirical Methods 
+ sages between data points. Science, 315(5814): 972–976.                in Natural Language Processing (EMNLP), 2846–2857. 
+Grangier, D.; and Auli, M. 2018.       QuickEdit: Editing text          Manning,  C.  D.;  Surdeanu,  M.;  Bauer,  J.;  Finkel,  J.  R.; 
+ & translations by crossing words out.  In Proceedings of the           Bethard, S.; and McClosky, D. 2014. The Stanford CoreNLP 
+2018 Conference of the North American Chapter of the As-                natural language processing toolkit. In Proceedings of 52nd 
+sociation for Computational Linguistics: Human Language                 Annual Meeting of the Association for Computational Lin- 
+ Technologies, Volume 1 (Long Papers), 272–282.                         guistics: System Demonstrations, 55–60. 
+﻿Novak,    R.; Auli,   M.;  and   Grangier,   D.  2016.     Itera-       Xia, Y.; Tian, F.; Wu, L.; Lin, J.; Qin, T.; Yu, N.; and Liu, 
+tive reﬁnement    for  machine   translation.    arXiv  preprint        T.-Y. 2017. Deliberation networks: Sequence generation be- 
+arXiv:1610.06602.                                                       yond one-pass decoding.      Advances in Neural Information 
+Pan,  Z.;  Bai,  K.;  Wang,  Y.;  Zhou,  L.;  and  Liu,  X.  2019.      Processing Systems, 30: 1784–1794. 
+Improving    open-domain     dialogue  systems   via  multi-turn        Yu, T.; Zhang, R.; Yasunaga, M.; Tan, Y. C.; Lin, X. V.; Li, 
+incomplete  utterance  restoration.     In  Proceedings  of  the        S.; Er, H.; Li, I.; Pang, B.; Chen, T.; et al. 2019.     SParC: 
+2019  Conference  on  Empirical  Methods  in  Natural  Lan-             Cross-Domain Semantic Parsing in Context. In Proceedings 
+guage  Processing  and  the  9th  International  Joint  Confer-         of the 57th Annual Meeting of the Association for Computa- 
+ence on Natural Language Processing (EMNLP-IJCNLP),                     tional Linguistics, 4511–4523. 
+1824–1833.                                                              Zhang, S.; Ma, X.; Duh, K.; and Van Durme, B. 2019. AMR 
+Papineni,  K.;  Roukos,  S.;  Ward,  T.;  and  Zhu,  W.-J.  2002.       parsing as sequence-to-graph transduction.      In Proceedings 
+BLEU: a method for automatic evaluation of machine trans-               of the 57th Annual Meeting of the Association for Computa- 
+lation.  In Proceedings of the 40th Annual Meeting of the               tional Linguistics, 80–94. 
+Association for Computational Linguistics , 311–318. 
+Reddy, S.; Chen, D.; and Manning, C. D. 2019.         CoQA: A 
+conversational question answering challenge.       Transactions 
+of  the  Association  for  Computational  Linguistics,  7:  249– 
+266. 
+See, A.; Liu, P. J.; and Manning, C. D. 2017. Get to the point: 
+Summarization  with  pointer-generator  networks.        In  Pro- 
+ceedings of the 55th Annual Meeting of the Association for 
+Computational Linguistics (Volume 1: Long Papers), 1073– 
+1083. 
+Shi,  P.;  and  Lin,  J.  2019. Simple  BERT  models  for  rela- 
+tion extraction and semantic role labeling.      arXiv preprint 
+arXiv:1904.05255. 
+Su, H.; Shen, X.; Zhang, R.; Sun, F.; Hu, P.; Niu, C.; and 
+Zhou,  J.  2019.   Improving  multi-turn  dialogue  modelling 
+with utterance rewriter.   In Proceedings of the 57th Annual 
+Meeting of the Association for Computational Linguistics, 
+22–31. 
+Tseng, B.-H.; Bhargava, S.; Lu, J.; Moniz, J. R. A.; Piravipe- 
+rumal, D.; Li, L.; and Yu, H. 2021. CREAD: Combined reso- 
+lution of ellipses and anaphora in dialogues. In Proceedings 
+of the 2021 Conference of the North American Chapter of 
+the Association for Computational Linguistics: Human Lan- 
+guage Technologies, 3390–3406. 
+Tu, Z.; Lu, Z.; Liu, Y.; Liu, X.; and Li, H. 2016.  Modeling 
+coverage for neural machine translation.      In Proceedings of 
+the 54th Annual Meeting of the Association for Computa- 
+tional Linguistics (Volume 1: Long Papers), 76–85. 
+Wolf, T.; Debut, L.; Sanh, V.; Chaumond, J.; Delangue, C.; 
+Moi, A.; Cistac, P.; Rault, T.; Louf, R.; Funtowicz, M.; Davi- 
+son, J.; Shleifer, S.; von Platen, P.; Ma, C.; Jernite, Y.; Plu, 
+J.; Xu, C.; Scao, T. L.; Gugger, S.; Drame, M.; Lhoest, Q.; 
+and Rush, A. M. 2020.  Transformers: state-of-the-art natu- 
+ral language processing. In Proceedings of the 2020 Confer- 
+ence on Empirical Methods in Natural Language Process- 
+ing: System Demonstrations, 38–45. 
+Wu, W.; Wang, F.; Yuan, A.; Wu, F.; and Li, J. 2020.  Core- 
+fQA: Coreference resolution as query-based span prediction. 
+In Proceedings of the 58th Annual Meeting of the Associa- 
+tion for Computational Linguistics, 6953–6963. 
+Wu, Y.; Wei, F.; Huang, S.; Wang, Y.; Li, Z.; and Zhou, M. 
+2019. Response generation by context-aware prototype edit- 
+ing.  In Proceedings of the AAAI Conference on Artiﬁcial 
+Intelligence, volume 33, 7281–7288. 
+﻿     A     Semi-Autoregressive Span Attention 
+To   predict   start  index   s"   in  Eq.   4,  we   compute     atten- 
+                               ij 
+tion between source token xi          and all context tokens semi- 
+autoregressively. Instead of using the same source token em- 
+bedding  across  spans  to  attend  to  context  tokens,  we  use 
+span-level embeddings uij         (Eq. 6a), which depends on the 
+below components. 
+1.  u^ij : A mixture of context token embeddings weighted by 
+    the previous span’s attention distribution. Attention coef- 
+    ﬁcients αi(j −1)k  (Eq. 6b) over context tokens indexed by 
+    k represent the attention distribution at span j  −1. 
+2.  ui(j −1): The previous span’s embedding for source x .i 
+
+Note that at j  = 0, the previous span’s attention distribution 
+is initialized as uniform over all context tokens. In addition, 
+ui(j −1) is initialized to ei  from the source encoder. 

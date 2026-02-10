@@ -1,0 +1,895 @@
+﻿   CREAD: Combined Resolution of Ellipses and Anaphora in Dialogues 
+
+                                                    1⇤                        2               2 
+                            Bo-Hsiang Tseng  , Shruti Bhargava  , Jiarui Lu 
+                                                 2                                2           2              2 
+             Joel Ruben Antony Moniz  , Dhivya Piraviperumal  , Lin Li  , Hong Yu 
+                         1Engineering Department, University of Cambridge, UK 
+                                                         2Apple 
+
+                                               bht26@cam.ac.uk 
+                                   {shruti_bhargava,                  jiarui_lu, 
+      joelrubenantony_moniz,                      dhivyaprp,            lli9,      hong_yu}@apple.com 
+
+                       Abstract 
+
+     Anaphora  and  ellipses  are  two  common  phe- 
+     nomena  in  dialogues.    Without  resolving  re- 
+     ferring expressions and information omission, 
+     dialogue  systems   may   fail to  generate  con- 
+     sistent and coherent responses.    Traditionally, 
+     anaphora is resolved by coreference resolution 
+     and  ellipses  by  query  rewrite. In  this  work, 
+     we propose a novel joint learning framework 
+     of modeling coreference resolution and query 
+     rewriting for complex, multi-turn dialogue un-            Figure  1:   An  example  of  a  question-answering  dia- 
+     derstanding.   Given  an  ongoing  dialogue  be-          logue  where  coreference  and  ellipsis  happen  in  user 
+     tween a user and a dialogue assistant, for the             query, and the corresponding query rewrite annotation. 
+     user query, our joint learning model ﬁrst pre-            References  to  the  same  entity  are  highlighted  in  the 
+     dicts coreference links between the query and              same color,  and can be resolved by coreference reso- 
+     the dialogue context, and then generates a self-          lution  modeling.    The  two  system  responses  in  Turn 
+     contained rewritten user query. To evaluate our            3 indicate two possible interpretations of the city San 
+     model, we annotate a dialogue based corefer-              Jose by the system. 
+     ence resolution dataset, MuDoCo, with rewrit- 
+     ten queries. Results show that the performance 
+     of query rewrite can be substantially boosted 
+                                                               “San Jose”. Without resolving the anaphoric refer- 
+     (+2.3% F1) with the aid of coreference mod- 
+     eling.  Furthermore,  our  joint  model  outper-           ence and the ellipsis, dialogue systems may fail to 
+     forms  the  state-of-the-art  coreference  resolu-         generate coherent responses. 
+     tion model (+2% F1) on this dataset.                         Query rewrite (Quan et al., 2019) is an approach 
+                                                               that converts a context-dependent user query into a 
+1    Introduction                                               self-contained utterance so that it can be understood 
+                                                                and executed independent of previous dialogue con- 
+In recent years, dialogue systems have attracted 
+                                                               text. This technique can solve many cases where 
+growing interest, and been applied to various sce- 
+                                                                coreference or ellipsis happens. For instance, “the 
+narios, ranging from chatbots to task-oriented di- 
+                                                                capital”  in  user     turn     3 is  changed  to    “San 
+alogues  to  question  answering.         Despite  rapid 
+                                                               Jose” in the rewrite.  Furthermore, the ellipsis of 
+progress in dialogue systems, several difﬁculties 
+                                                               the country name  “Costa Rica” in user              turn 
+remain in the understanding of complex, multi-turn 
+                                                                2 can be revealed through rewriting. The rewritten 
+dialogues. Two major problems are anaphora reso- 
+                                                               utterance improves multi-turn dialogue understand- 
+lution (Clark and Manning, 2016a,b) and ellipsis 
+                                                               ing (Yang et al., 2019) by reducing dependency on 
+(Kumar and Joshi, 2016) in follow-up turns. Take 
+                                                               the previous turns. 
+the dialogue in Figure 1 as an example: ellipsis hap- 
+                                                                  Although query rewrite implicitly resolves coref- 
+pens in user      turn     2 where the user is asking 
+                                                                erence  resolution,  there  is  information  not  con- 
+for the capital of  “Costa Rica” without explicitly 
+                                                               tained in a rewrite.      First,  it does not provide a 
+mentioning the country again; coreference happens 
+                                                                distinct coreference link between mentions across 
+in user     turn     3 where  “the capital” refers to 
+                                                                dialogue turns as in the classic coreference reso- 
+     ⇤Work done while the ﬁrst author was an intern at Apple.  lution task.    This is particularly disadvantageous 
+
+                                                           3390 
+
+                         Proceedings of the 2021 Conference of the North American Chapter of the 
+               Association for Computational Linguistics: Human Language Technologies , pages 3390–3406 
+                            June 6–11, 2021. ©2021 Association for Computational Linguistics 
+﻿when there is entity ambiguity in the rewritten sen-           MuDoCo dataset with query rewrite labels. 
+tence. For example, in Figure 1, since “San Jose”              To the best of our knowledge, our augmented 
+in Rewrite      turn    3 can be either San Jose in            MuDoCo is the ﬁrst English dialogue dataset 
+Costa Rica or San Jose in California, it is likely             with both coreference resolution and query 
+that the system ends up with an incorrect response             rewrite annotations. 
+by  generating  System  (i)  instead  of  System  (ii) 
+                                                             •  We propose a novel GPT-2 based model to 
+due to the wrong interpretation of San Jose.  Sec- 
+                                                               tackle the two target tasks, and show that joint 
+ond, mention detection, an essential step in corefer- 
+                                                               training with coreference resolution helps in 
+ence resolution (Peng et al., 2015), is not involved 
+                                                               improving the quality of the query rewrites. 
+in query rewrite.   By knowing which span in an 
+utterance is a mention, downstream systems like           The   augmented     dataset  with   our  annotations 
+named entity recognition and intent understanding         along   with   the   modeling    source    code   are 
+can perform better (Bikel et al., 2009).  Third, if       available at https://github.com/apple/ 
+coreference links to dialogue context are available,      ml-cread. 
+downstream systems can skip entity linking, which 
+is time-consuming and may introduce noise.                2   Related Work 
+   To resolve the above issues, we propose a novel        Query  Rewrite      The  most  relevant  line  of  re- 
+joint learning framework that incorporates the ben-       search  is  the  adoption  of  query  rewrite  in  dia- 
+eﬁts of reference resolution into the query rewrite       logues to tackle anaphora or ellipses. Many prior 
+task. To the best of our knowledge, there does not        works employ an LSTM-based seq-to-seq model, 
+exist,  at the time of writing,  an English conver-       which takes the dialogue context and user query 
+sational dataset that couples annotations of both         as input, and generates the rewritten query. Quan 
+query rewrite and coreference resolution (as links        et al. (2019) use the pointer-generator model (See 
+or clusters).  This motivates us to collect annota- 
+                                                          et al., 2017) to rewrite the user query on restaurant- 
+tions for query rewrite on a recent dialogue dataset      domain task-oriented dialogues.  By comparison, 
+-  MuDoCo  (Martin  et  al., 2020),  which  already       query rewrite in MuDoCo dataset is more challeng- 
+has coreference links between user query and dia-         ing as it covers 6 domains and the rewriting patterns 
+logue context. Compared to existing query rewrite         are more complex and diverse than in the Cam- 
+datasets (Quan et al., 2019; Anantha et al., 2020), 
+                                                          Rest676 dataset (Wen et al., 2017).  Rastogi et al. 
+rewriting in MuDoCo is much more challenging              (2019) introduce an auxiliary objective of copying 
+since it involves reasoning over multiple turns and       entity tokens from the delexicalized utterances to 
+spans multiple domains.                                   augment the learning of pointer network.       In Su 
+   We design a joint learning model adopting the          et al. (2019), two separate attention distributions 
+GPT-2  (Radford  et  al.,  2019)  architecture  that 
+                                                          are learned for the dialogue context and the user 
+learns both query rewrite and coreference resolu-         query respectively with a control gate. This modi- 
+tion.  Given an ongoing dialogue, our model ﬁrst          ﬁed copy mechanism shows improvements over the 
+predicts the coreference links, if any, between the       standard pointer-generator on both LSTM-based 
+latest user query and the dialogue context.  Then         models and transformer-based models (Vaswani 
+it generates the rewritten query by drawing upon          et al., 2017). Note that in the dataset used in their 
+the  coreference  results.   Our  experiments  show       work, the dialogue context has only 2 utterances; 
+that query rewrite performance can be substantially       MuDoCo, in contrast, has up to 8 utterances, mak- 
+boosted with the aid of coreference training.       In    ing it much more challenging for query rewrite. 
+addition, our model outperforms strong baselines 
+for the two individual tasks. Since both the tasks        Coreference Resolution       Research on document- 
+fundamentally solve reference resolution, the joint       based coreference resolution has a long history (a 
+training facilitates knowledge sharing.                   detailed survey can be found in Ng (2010)). Vari- 
+   Our contributions can be summarized as follows:        ous approaches have been proposed, ranging from 
+                                                          learning mention-pair classiﬁers (Ng and Cardie, 
+    •  We present a novel joint learning framework 
+                                                          2002; Bengtson and Roth, 2008), latent structured- 
+      of modeling coreference resolution and query 
+                                                          based models (Fernandes et al., 2012; Björkelund 
+      rewrite for multi-turn dialogues. 
+                                                          and Kuhn, 2014; Martschat and Strube, 2015) to 
+    •  Our annotations of query rewrite augment the       the  more  recent  neural  pipeline  based  systems 
+                                                      3391 
+﻿that rely on syntactic parsers (Raghunathan et al., 
+2010) and clustering algorithms (Clark and Man- 
+ning, 2016a,b). The ﬁrst neural end-to-end coref- 
+erence resolution model was proposed in Lee et al. 
+(2017) and achieved better results without exter- 
+nal resources. An improved version was proposed 
+in Lee et al. (2018), which considers higher-order 
+structures by iteratively reﬁning span representa- 
+tions. Recently, powerful pre-trained models have 
+been used to extract representations for these end- 
+                                                           Figure 2: An example from the MuDoCo dataset in the 
+to-end models using BERT (Joshi et al., 2019) or 
+                                                           music domain with our query rewrite annotation. Word 
+SpanBERT (Joshi et al., 2020). Wu et al. (2020) ap-        spans  in  the  same  color  belong  to  the  same  mention 
+proach the problem in a question answering frame-          cluster. 
+work. For each detected mention candidate, the sen- 
+tence it resides in serves as the query and is used to 
+predict the referent in the passage. Different from        marine” in system       turn    1, only one of them 
+these works, we focus on coreference resolution            is annotated as its referent in the coreference link. 
+in dialogues with the following main distinctions:            On top of the existing coreference labels,  we 
+1) the speaker information in dialogues is clear;          annotate the rewrite for each utterance.  The goal 
+2) less descriptive content may cause the pronoun          is to rewrite the query into a self-contained query 
+mention to be more ambiguous; and 3) coreference           independent of the dialogue context.       30 annota- 
+resolution is conducted only between the latest user       tors are recruited for the data collection.  Each of 
+query and the previous dialogue context — unlike           them is shown a partial dialogue, and is asked (1) 
+in document-based coreference resolution where             to decide if the query needs to be rewritten due 
+a model can look ahead for the resolution, future          to coreference or ellipsis; and (2) to provide the 
+turns are not available to a dialogue agent. We en-        rewritten query, when rewriting is required.       We 
+courage the reader to refer to Martin et al. (2020)        notice that there can be various ways of rewriting 
+for more details.                                          an utterance. For example, some annotators might 
+                                                           include every detail of the rewritten entity, while 
+Joint Learning      In contrast to prior works that        others might choose a precise term; some might 
+focus solely on either query rewrite or coreference        paraphrase the rewritten utterance,  while others 
+resolution, we present a novel joint learning ap-          keep the same expression. To ensure data consis- 
+proach to tackle both the tasks using one single           tency and high annotation quality, we designed a 
+model.   We hope that this work serves as a ﬁrst           comprehensive guideline for the annotators to fol- 
+step towards this new, challenging and practical           low and undertook a two-stage collection process: 
+problem for dialogue understanding.                        1) we organized two training sessions with annota- 
+
+                                                           tors.  In each session, 50 representative examples 
+3    Dataset and Task 
+                                                           were selected and assigned to each annotator. An 
+The MuDoCo dataset contains 7.5k task-oriented             author inspected these training results individually 
+multi-turn dialogues across 6 domains. A dialogue          and provided feedback to the annotators. 2) 5% of 
+has  an  average  of  2.6  turns  and  a  maximum  of      the grading results were manually evaluated by an 
+5 (a turn includes a user query and a system re-           author for quality assurance. Detailed annotation 
+sponse).   Figure 2 shows an example.        For each      guidelines can be found in the Appendix. 
+partial dialogue, the coreference links, if existing,         The joint learning task requires the machine to 
+are annotated between the latest user query and            predict both coreference links and the rewritten 
+its dialogue context.  For example, when we con-           query for the latest user query given an ongoing 
+sider the partial dialogue preceding up to user            dialogue. The outputs of the two individual tasks 
+turn    2, there is a coreference link between the         complement each other and provide more compre- 
+anaphora  “this”  in  user     turn    2  and  the  an-    hensive  information  for  dialogue  understanding. 
+tecedent  “song”  in  user     turn    1.   When  an       For instance, the “Yellow Submarine” in Figure 2 
+anaphora has multiple antecedents in the context,          can be either a song name or an album name. Ex- 
+e.g., “song” in user     turn    1 and “Yellow Sub-        plicit coreference resolution helps to disambiguate 
+                                                      3392 
+﻿Figure 3:  The proposed model for joint learning of coreference resolution and query rewrite, designed using the 
+GPT-2 architecture.  Given a dialogue context and a user query, the model ﬁrst detects the mentions in the query 
+(Step 1); resolves the corresponding reference spans (Step 2); predicts whether the query needs a rewrite or not 
+(Step 3); and, if the model decides to rewrite, generates the rewritten query (Step 4).            In this example dialogue, 
+there is a coreference link existing between the mention “this” and its referent “Yellow Submarine”. 
+
+between various possibilities by linking entities to              Step 1: Mention Detection            First, the model de- 
+previously resolved ones.  More importantly, the                  tects any possible referring expressions in the user 
+supervision of coreference resolution can be bene-                query. Here we use the term mention to include 
+ﬁcial to rewriting the anaphora to its antecedent.                all those expressions that require reference resolu- 
+                                                                  tion (e.g., pronouns or partial entity names).  We 
+                                                                  formulate mention detection as a sequence labeling 
+4    Modeling                                                     problem: each token in a query is labelled as one of 
+
+                                                                  three classes {S, E, N }, referring to Start of men- 
+Our proposed model for jointly learning corefer-                  tion, End of mention and None respectively. This 
+ence resolution and query rewrite is designed based               sequence tagger in the mention detector, parameter- 
+on the GPT-2 architecture, presented in Figure 3.                 ized by a feed-forward network, takes the hidden 
+The input to the model is the concatenation of the                states of the query from the last decoder layer as in- 
+dialogue context and the latest user query, where                 put, and predicts the sequence of class labels. Then 
+special tokens are used to separate utterances and                the mention spans in the query can be determined 
+indicate speaker information. Passing through the                 by a pair of mention start S and end E tags.  For 
+standard decoder layers, the hidden state hl           2 Rd       instance, in Figure 3 the label of position “this” is 
+                                                     t 
+and attention score al,j      2 RT    at each position of         class S and that of “from ” is class E, while the rest 
+                          t 
+the input sequence are calculated, where l, j  and                of the positions in the query are labelled as class 
+t  denote the index  of  the decoder  layer,  that of             N . We use mS  and mE  to respectively denote the 
+the attention head,  and the input token position                 start and end position index of a predicted mention 
+respectively; d and T  denote the embedding size                  m. 
+and the length of the input sequence respectively. 
+Inspired by the end-to-end coreference resolution                 Step 2: Reference Resolution             For each detected 
+model (Lee et al., 2017), our model ﬁrst predicts                 mention m, the model resolves it to the antecedent 
+mentions in the user query and grounds them to                    (or referent) in the dialogue context by predicting 
+their corresponding referent in the dialogue context              the span boundaries: the position index of the ref- 
+using attention heads.  The model then generates                  erent start rS    and end rE .  Essentially, the distri- 
+the rewritten query conditioned on the resolved                   butions of the boundaries (rS  and rE ) are learned 
+coreference links. The prediction process has four                by supervising multiple attention heads associated 
+main steps, described in detail below:                            with the target mention m. In other words, the at- 
+                                                             3393 
+﻿tention distribution amS     (the attention score of each         directly from the last hidden states, we design the 
+position associated with the mention start mS ) is su-            Coref2QR attention layer that allows information 
+pervised to focus on the referent start rS . Similarly,           gained during coreference resolution to effectively 
+attention scores amE       associated with the mention            assist in the query rewrite generation. 
+end mE  are used to learn the boundary of referent                   First, all relevant hidden states of mentions and 
+end rE . Concretely:                                              referents predicted in Steps 1 and 2 are assembled 
+                                                                  to form a memory pool M . Note that it is possible 
+                               L0   J0 
+                              X X 
+                          1              l,j                      for an example to have more than one coreference 
+               qrS  =     0 0           amS   ,                   link.  At each time step t0  during the rewrite gen- 
+                        L J 
+                                l   j 
+                                0    0                   (1)      eration, the Coref2QR attention layer, operating 
+                               L    J 
+                              X X 
+                          1                                       as the standard multi-head attention mechanism, 
+                                         l,j 
+               qrE  =    0  0           amE   ,                   takes ht0  as query to attend over the coreference re- 
+                       L J 
+                                l   j 
+                                                                  lated states M by treating them as keys and values. 
+where qrS    and qrE   are the probability distributions          The resulting attention head ct0        is summed with 
+that a given token represents the referent start rS               ht0 to obtain the feature ft0    before the ﬁnal output 
+and end rE     respectively;  L0    and J0   are the spec-        token classiﬁer. This design improves information 
+
+iﬁed number of the involved decoder layers and                    ﬂow between the two tasks, enabling the model 
+attention heads. We then take the argmax of these                 to directly utilize information regarding previously 
+boundary  distributions  to  resolve  the  referent  r.           resolved coreferents during rewrite generation. 
+Our design of reference resolution effectively lever-                The Coref2QR attention can be applied to any 
+ages the powerful attention mechanism in GPT-2                    arbitrary decoder layer to facilitate the deeper inter- 
+without adding any extra components for reference                 action between rewrite and coreference resolution 
+resolution.                                                       in the model.     Formally, at each decoder layer l, 
+Step  3:   Binary  Rewriting  Classiﬁcation             The       the memory pool  M l        stores coreference related 
+
+model completes the coreference resolution in steps               states produced at layer l.  At the generation step 
+                                                                   0                                     l 
+1 and 2, after which it starts producing the rewritten            t ,  the  Coref2QR  layer  takes ht0      as  query  to  at- 
+                                                                                  l              l 
+query. Unlike existing query rewrite systems that                 tend over M       to obtain ct0 .  The ﬁnal feature ft0 
+directly generate the rewrite given the input, our                before the output token classiﬁer is then obtained 
+                                                                  by f 0 = hL + 1  P  cl      . For simplicity, in Figure 3 
+model ﬁrst predicts whether the incoming query                         t      t0    L    l  t0 
+requires to be rewritten using a binary classiﬁer.                we only illustrate the Coref2QR attention for the 
+As shown in Figure 3, the classiﬁer, a two-layer                  last decoder layer. Our results and analysis show 
+feed-forward network followed by a softmax layer,                 that this Coref2QR attention design beneﬁts the 
+takes as input the hidden state of the ﬁrst decoding              quality of query rewrite, especially in rewriting an 
+step and predicts a vector with two entries repre-                anaphora into its antecedent. 
+
+senting the rewrite and no-rewrite classes.            Only       Optimization        During     training,    an   input   se- 
+when the binary prediction is true, i.e., the classi-             quence with length T  is formed by the concate- 
+ﬁer predicts the class indicating that a rewrite is               nation of the dialogue context, the user query and 
+required, does the model enter Step 4 to generate                 the target query rewrite.       Four objectives,  corre- 
+the rewritten query; otherwise, the input query will              sponding to each step in the model, are used for 
+be directly copied as the output.  We show that a                 training.   For mention detection, the objective is 
+well-learned binary classiﬁer with 93% accuracy                   the cross-entropy between the predicted sequence 
+functions as a ﬁlter that helps the model not only                of mention class pM      and its ground-truth sequence 
+minimize the risk of incorrectly rewriting already                yM : 
+self-contained queries, but also allows the rest of                                    qE 
+the generation process to solely focus on how to                             LM   =  X 
+
+                                                                                                      t       t 
+rewrite incomplete queries during training.                                           t=qS 
+
+Step 4: Query Rewrite Generation                In this ﬁnal      where qS  and qE  denote the start and end index of 
+step, the model runs the generation step based on                 the query respectively.      > is the transpose opera- 
+its binary decision of whether or not to rewrite.                 tion. 
+Unlike the standard language modeling setup in                       For each coreference link n, the loss is calcu- 
+GPT-2,  where  the  output  sequence  is  generated               lated using the cross-entropy between the predicted 
+                                                             3394 
+﻿distributions of the antecedent boundaries qn  and                  Domain       Total       Coref.         Rewrite 
+the corresponding ground-truth yRn . The ﬁnal loss                  Calling      10.7k    4.0k (60.5%)   2.2k (33.7%) 
+                                                                    Messaging     3.9k    1.7k (69.0%)   1.0k (41.2%) 
+for reference resolution is the sum of losses from 
+                                                                    Music         2.8k    1.4k (77.7%)   1.4k (76.7%) 
+the existing coreference links:                                     News          387     156 (66.4%)     189 (76.6%) 
+
+                                                                    Reminders     1.7k    632 (56.4%)     357 (31.9%) 
+         N 
+LR  = X 
+                       rS       rS            rE      rE            All          19.8k    8.0k (64.2%)   5.3k (43.7%) 
+        n=1 
+                                                        (3)     Table 1: Total number of examples across six domains 
+where N is the number of coreference links in an                in  the  MuDoCo  dataset,  number  of  examples  requir- 
+example. qn      and qn    represent the predicted dis-         ing coreference resolution (Coref.) and those that need 
+              rS        rE 
+tributions of reference start rS  and reference end             query  rewrite  (Rewrite).   Percentages  are  calculated 
+rE respectively. When an example does not contain               across all follow-up turns (i.e., excluding the ﬁrst turn). 
+a coreference link, LR  would be 0. 
+
+   For query rewrite, the binary classiﬁcation loss is          MuDoCo dataset there are coreference annotations 
+the two-class cross entropy between the prediction 
+  B                                      B                      where the mention has the exact same word span 
+p   and the binary rewriting label y       :                    as its referent. 
+
+               LB   = 
+
+                                                                siﬁcation layer in our model are initialized with the 
+For generation, as in the standard language mod- 
+                                                                pre-trained weights from the GPT-2 small model. 
+eling task, we use cross-entropy between the pre- 
+dicted sequence pQ  and its ground-truth sequence              We ﬁne-tune the model using Adam (Kingma and 
+  Q                                                             Ba, 2014) optimizer with learning rate 5e-05 and 
+y   : 
+                                                                batch size 15.  The criterion for early stopping is 
+                      T                                         the averaged performance of coreference resolution 
+           LQ  =     X      
+                                       t0    t0                 and query rewrite on the development set. Results 
+
+                   0 
+                  t =qE +1                                      are obtained as the average of 5 runs. 
+
+where t0  is the time step in the word sequence of              5.1   Query Rewrite 
+query rewrite. Note that LQ  is 0 for examples that 
+                                                                Evaluation Metrics         The standard BLEU-4 (Pa- 
+do not need rewrite. The ﬁnal loss is the sum of all 
+                                                                pineni et al., 2002) between the generated and the 
+these losses: 
+                                                                target sentences are reported. In addition, to high- 
+             L = LM  + LR  + LB  + LQ .                 (6)     light the quality of the rewritten parts in generated 
+                                                                sentences, following the post-processing in Quan 
+5    Experiments                                                et al. (2019), we measure an F1 score calculated by 
+                                                                comparing machine-generated words with ground 
+Dataset      As discussed in Sec. 3, we conduct all 
+                                                                truth words for only the ellipsis / co-reference part 
+experiments on the MuDoCo dataset and follow the 
+                       1                                        of user utterances. We also report the percentage of 
+provided data split  . Data from 6 domains are ag- 
+                                                                all referents in ground-truth coreference links that 
+gregated to form train/dev/test sets with 16k, 1.9k 
+                                                                were successfully generated in the query rewrite, 
+and 1.9k examples respectively. Each example con- 
+                                                                denoted as reference match (RM). The RM ratio 
+tains the dialogue context, the latest user query, and 
+                                                                explicitly reﬂects the quality of coreference resolu- 
+the corresponding coreference resolution and query 
+                                                                tion in the generated rewritten query. 
+rewrite annotations. Statistics for each domain are 
+provided in Table 1.  Out of all examples that are              Baselines     The standard seq-to-seq model with 
+not the ﬁrst turn, 64.2% of them contain corefer-               attention (seq2seq) and its pointer network (PN; 
+ence links and 43.7% of them require query rewrite.            Vinyals et al.  (2015)) and pointer-generator net- 
+This makes the task more challenging, as the model              work (PG; See et al. (2017)) variants are imple- 
+also needs to learn when not to rewrite a query and             mented as baselines. The concatenation of the di- 
+when to predict no coreference links. Note that not             alogue context and the query are fed as input, and 
+every coreference link requires rewriting, as in the            the output is the target rewrite. The size of the hid- 
+    1                                                           den states is 300 and word vectors are initialized 
+     https://github.com/facebookresearch/ 
+mudoco                                                          with GloVe embeddings (Pennington et al., 2014). 
+                                                           3395 
+﻿ Model                      Prec.  Rec.   F1    BLEU    RM        for   coreference      links   between     mentions      and 
+  seq2seq model             38.3   29.6  33.4    81.0   54.7 
+  + pn (Vinyals et al., 2015) 42.4 34.1  37.6    86.0   61.2      referents.  To align the links and clusters, during 
+  + pg (See et al., 2017)   41.4   39.5  40.4    86.4   63.2      evaluation we post-process both the ground-truth 
+  Our QR-only model         58.9   57.1  57.9    89.8   78.7      and the model predictions. All the word spans that 
+  Our joint model           61.0   59.5  60.2    90.2   82.0 
+                                                                  are identical to the referent in the dialogue context 
+Table 2:   Query rewrite results in F1 and BLEU. QR-              are combined into a cluster so that a link between 
+only model is our model variant trained using only ob-            a mention and a referent can be transformed into 
+jectives of query rewrite.                                        a cluster for the standard coreference resolution 
+                                                                  evaluation. 
+
+Results      Table 2 shows the query rewrite results.             Baselines      To the best of our knowledge, there is 
+The low F1 score and high BLEU score is because                   no suitable coreference resolution model that is pro- 
+of ﬁltering out the non-rewritten repeated tokens                                                                2 
+                                                                  posed in the same setup for dialogues  . We there- 
+in post-processing when calculating F1.  This al-                 fore experiment with the state-of-the-art models of 
+lows us to better evaluate the quality of rewritten               document-based coreference resolution, including 
+parts and to better differentiate between good and                the end-to-end model (Lee et al., 2017, 2018) us- 
+bad generation in our task. We ﬁnd that our joint                 ing BERT (Joshi et al., 2019) or SpanBERT (Joshi 
+model substantially outperforms all LSTM-based                                    3 
+                                                                  et al., 2020)  .    Note that these models can only 
+seq-to-seq models on all metrics.            Although the         serve as a reference since they are not speciﬁcally 
+pointer-generator in LSTMs can effectively copy                   designed for dialogue-based tasks. Since they re- 
+words from the input to its generation, the powerful              quire coreference clusters for training, coreference 
+transformer architecture with pre-trained weights                 clusters are built from annotated links as in the 
+allows better learning of rewriting patterns.                     post-processing step done for evaluation. 
+   To fairly investigate the impact of coreference 
+modeling on the generation of query rewrite, we                   Results      As seen in Table 3, SpanBERT obtains 
+train a variant of our model using only the query                 better results than BERT, which is consistent with 
+rewrite objectives (Eqns. (4) and (5)), denoted as                the ﬁndings in Joshi et al. (2020).  This is mainly 
+QR-only model.         We can see that without coref-             because SpanBERT is better at capturing span in- 
+erence resolution, the F1 score drops from 60.2                   formation,  which facilitates tasks such as coref- 
+to 57.9 and the reference match drops from 82.0                   erence resolution where reasoning about relation- 
+to 78.7.    This illustrates the improved ability of              ships between spans is required. In comparison, our 
+the joint model to rewrite anaphoric expressions,                 joint learning model achieves competitive and even 
+since the model can leverage its coreference reso-                slightly better results.  This indicates that the de- 
+lution predictions to generate more accurate query                sign of our model leveraging attention heads inside 
+rewrites.    We present a detailed case study with                GPT-2 is effective at predicting coreference links 
+model predictions in Sec. 5.5.                                    in dialogues.     To test if the supervision of query 
+                                                                  rewrite affects the optimization of coreference res- 
+5.2    Coreference Resolution                                     olution in joint learning, we train a model variant 
+
+                                                   3 
+Evaluation       Metrics       The    MUC,       B  ,    and          2The baseline in Martin et al. (2020) is not compared for 
+CEAF
+erence  resolution  task  are  reported.         Note  that       than ours in many ways,  e.g.,  they only consider ﬁnished 
+                                                                  dialogues; 2) their source code is not released. 
+these metrics are calculated based on coreference                     3 
+                                                                       https://github.com/mandarjoshi90/ 
+clusters and we only have ground-truth annotations                coref 
+
+                                                         MUC                   B3               CEAF
+
+                                                    P      R     F1      P     R      F1     P      R     F1    Avg. F1 
+        c2f-coref + BERT (Joshi et al., 2019)      72.2   66.7  69.3   74.5   67.9   71.0   77.7  72.6   75.1     71.8 
+        c2f-coref + SpanBERT (Joshi et al., 2020)  71.7   71.4  71.5   73.5   72.5   73.0   77.8  74.9   76.3     73.6 
+        Our coref-only model                       78.8   69.4  73.8   79.6   71.3   75.2   80.7  75.1   77.8     75.6 
+        Our joint model                            78.3   69.4  73.6   79.5   71.2   75.1   81.1  75.1   78.0     75.6 
+
+Table  3:  Coreference  resolution  results.    “Our  coref-only  model”  is  our  model  variant  trained  only  using  the 
+objectives of coreference resolution. 
+
+                                                             3396 
+﻿                         Prec.   Rec.     F1    BLEU       RM        aging the information from coreference resolution 
+  complete model         61.0    59.5    60.2     90.2    82.0       modeling.      In addition, the binary head plays an 
+  - coref2qr attention   55.5    59.3    57.3     89.3    80.6 
+  - coref. modeling      58.9    57.1    57.9     89.8    78.7       essential role in our model.  The accuracy of this 
+  - binary head          54.6    54.4    54.3     88.9    78.9       binary classiﬁer is 93.9%. Without the binary head, 
+                                                                     the performance drop can be up to 5.9% F1 (60.2 
+Table 4: Ablation study of our joint learning model on               -> 54.3).    This shows that with the binary classi- 
+query rewrite performance.                                           ﬁcation, the model is able to focus on rewriting 
+
+                                                                     the input query without worrying about whether to 
+                Calling    Messaging      Music          All 
+ Model        coref. elp.  coref. elp.  coref. elp.  coref. elp.     rewrite or not. 
+
+ seq2seq+pg   56.0   36.2  63.6   36.2  45.5   38.2  52.0   34.5 
+ QR-only      75.4   51.4  77.6   66.5  59.8   45.5  69.0   49.3     5.4     Analysis 
+ Joint        78.3   52.0  81.3   64.3  63.1   51.1  72.1   50.9 
+
+                                                                     In this section we analyze query rewrite perfor- 
+Table  5:   Query  rewrite  performance  (F1)  over  three 
+                                                                     mance on two different types of rewriting, corefer- 
+main domains and All test set with respect to two types 
+of rewriting: coreference (coref.) and ellipses (elp.).              ence (coref.) and ellipses (elp.). The F1 score over 
+                                                                     three main domains and all test sets are reported 
+                                                                     in Table 5. The seq2seq+pg model is the baseline 
+using only the objectives for coreference resolu-                    seq2seq model with pointer-generator;  QR-only 
+tion (Eqns. (2) and (3)), denoted as coref-only                      model  is  our  model  variant  but  trained  without 
+model. It is observed that the results of the coref-                 coreference modeling.           The overall trend shows 
+only model are very close to that of the joint model,                that 1) when the dialogue contains coreferences, 
+showing that the addition of coreference resolu-                     the joint learning model is more capable of rewrit- 
+tion in joint learning is beneﬁcial to query rewrite                 ing the query by leveraging its coreference predic- 
+without sacriﬁcing the performance of the former.                    tions; 2) when coreferences are not present but the 
+                                                                     query still needs rewriting on account of informa- 
+5.3    Ablation Study                                                tion omission,  the joint model can still perform 
+
+Here, we investigate how the different components                    competitively with the QR-only model. 
+in our joint model contribute to the performance of 
+                                                                     5.5     Case Study 
+query rewrite. We remove one component at a time 
+and examine the performance of query rewrite. As                     We demonstrate several examples of query rewrites 
+shown in Table 4, without the designed coref2qr                      generated by different models to provide more in- 
+attention layer, the performance degrades with a                     sights into the task and into the beneﬁts of joint 
+drop of 2.9% F1 and 1.4% RM rate.                  By further        learning.  The coreference links predicted by the 
+removing the supervision of coreference modeling                     joint learning model are appended after its gen- 
+from our joint learning model, the model is solely                   erated rewrite.      Two examples that require coref- 
+optimized towards the objectives of query rewrite                    erence resolution in query rewrite are shown in 
+and produces worse results compared to the com-                      Table 6. In the left dialogue, “the song” in the user 
+plete model.      These results indicate that through                query refers back to  “Talking to the Moon” men- 
+joint learning, the model’s ability of generating the                tioned in the ﬁrst user turn. Both seq2seq+pg and 
+rewritten query improves, including its ability to                   QR-only model fail to generate the correct refer- 
+rewrite the anaphora with its antecedent, by lever-                  ence in the rewrite, probably because of the high 
+
+                 usr: When was Talking to the Moon by Bruno Mars released?                  usr: I want to send a message. 
+ Dialogue        sys: On April 12, 2011.                                                    sys: Who do you want to send a message to? 
+  Context        usr: Who produced the song?                                                usr: To Ariana. 
+                 sys: The Smeezingtons and Bhasker.                                         sys: Ariana Smith or Ariana Taylor? 
+ User Query      Could you play the song for me?                                            The second one. 
+ Rewrite Label   Could you play Talking to the Moon for me?                                 Ariana Taylor. 
+  seq2seq+pg     Could you play the moon for me? 7                                          Ariana Smith. 7 
+  QR-only        Could you play the song for me? 7                                          Ariana Smith. 7 
+ Joint           Could you play Talking to the Moon for me? (song -> Talking to the Moon) 3 Ariana Taylor. (one -> Ariana Taylor) 3 
+
+Table 6:  Two coreference examples from test set with rewrites generated by three models:  1.                    seq-to-seq model 
+with pointer-generator (seq2seq+pg); 2. Our QR-only model; 3. Our joint learning model. The rewritten parts are 
+highlighted in bold. The coreference links predicted by 3. are presented as (mention -> antecedent). 
+
+                                                                3397 
+﻿ Dialogue       usr: What’s the temperature like in Richmond today? MuDoCo dataset provides a promising research 
+                sys: The temperature is going to be a warm 85%, 
+ Context            but there is a chance of rain.                direction in multi-turn dialogue understanding. 
+ User Query     What are the chances of rain today?                  One restriction of our model is that by virtue of 
+ Rewrite Label  What are the chances of rain today in Richmond? 
+ seq2seq+pg     What are the chances of rain today? 7             the model being designed to predict the boundaries 
+ QR-only        What are the chances of rain today in Richmond? 3 of a reference, our model is only able to handle 
+ Joint          What are the chances of rain today in Richmond? 3 cases involving continuous spans of words. In addi- 
+
+Table   7:   An   example    with   ellipsis from   the   test    tion, the inﬂuence of query rewrite on coreference 
+set.  Rewrites generated by three different models are            resolution is limited due to the nature of the infor- 
+shown.                                                            mation ﬂow in our current model design.  Future 
+                                                                  work will focus on these perspectives. 
+
+complexity of a long dialogue. The joint learning                 Acknowledgements 
+model not only correctly predicts the coreference 
+link pointing from the mention to its referent in the             The authors would like to thank Hadas Kotek for 
+ﬁrst turn, but also generates a rewrite perfectly con-            her help with the data annotation guidelines and 
+sistent with its coreference prediction.  A similar               the organization of the grading project.            The au- 
+trend can be observed in the right example.  The                  thors would also like to thank Barry-John Theobald, 
+ﬁrst two models cannot identify which “Ariana”to                  Stephen Pulman, Jason Williams and Murat Akba- 
+generate, while our model is able to rewrite with                 cak for discussions and feedback, and the anony- 
+the correct one with the aid of the correct coref-                mous reviewers for their helpful feedback. 
+erence resolution. While our model does well on 
+most of the test cases, there are situations where 
+                                                                  References 
+the joint model fails to predict correctly. A repre- 
+sentative failure example is provided in Appendix                 Raviteja  Anantha,  Svitlana  Vakulenko,  Zhucheng  Tu, 
+A.2.                                                                 Shayne    Longpre,    Stephen    Pulman,    and  Srinivas 
+   Table 7 shows an ellipsis example. The implicit                   Chappidi. 2020.     Open-domain question answering 
+                                                                     goes  conversational  via  question  rewriting.     arXiv 
+location in the user query can be recovered through                  preprint arXiv:2010.04898 . 
+rewriting by both GPT-2 based models, while the 
+LSTM-based model tends to keep the query. This                    Eric Bengtson and Dan Roth. 2008. Understanding the 
+indicates that 1) even with the pointer-generator’s                  value of features for coreference resolution.  In Pro- 
+                                                                     ceedings of the 2008 Conference on Empirical Meth- 
+ability to copy source text, the seq2seq model is not 
+                                                                     ods  in  Natural  Language  Processing,       pages  294– 
+capable enough of handling the difﬁcult informa-                     303. 
+tion omission rewrite; 2) the joint learning model 
+still performs well on ellipses, while substantially              Daniel  M  Bikel,  Vittorio  Castelli,  Radu  Florian,  and 
+                                                                     Ding-jung Han. 2009.  Entity linking and slot ﬁlling 
+beneﬁting in coreference cases. 
+                                                                     through statistical processing and inference rules. In 
+                                                                     TAC. 
+6    Conclusion and Future Work 
+                                                                  Anders    Björkelund  and  Jonas  Kuhn.  2014.        Learn- 
+We propose a novel joint learning framework for                      ing structured perceptrons for coreference resolution 
+coreference  resolution  and  query  rewrite  in dia-                with  latent  antecedents  and  non-local  features.    In 
+logues. Modeling coreference resolution not only                     Proceedings of the 52nd Annual Meeting of the As- 
+complements  the  missing  information  in  query                    sociation for Computational Linguistics (Volume 1: 
+                                                                     Long Papers), pages 47–57. 
+rewrite, but is also beneﬁcial to rewriting anaphoric 
+expressions. Our joint learning model can predict                 Kevin Clark and Christopher D Manning. 2016a. Deep 
+coreference links between the user query and dia-                    reinforcement learning for mention-ranking corefer- 
+logue context, and generate the rewritten query. We                  ence  models.    In Proceedings  of  the  2016  Confer- 
+                                                                     ence  on  Empirical  Methods  in  Natural  Language 
+show that with the aid of coreference resolution, 
+                                                                     Processing, pages 2256–2262. 
+the performance of query rewrite can be substan- 
+tially boosted.  Furthermore, our model produces                  Kevin Clark and Christopher D Manning. 2016b.             Im- 
+competitive results in coreference resolution when                   proving  coreference  resolution  by  learning  entity- 
+                                                                     level  distributed  representations.     In  Proceedings 
+compared to state-of-the-art BERT-based systems. 
+                                                                     of  the  54th  Annual  Meeting  of  the  Association  for 
+We hope that the presented joint learning task with                  Computational Linguistics (Volume 1: Long Papers), 
+the release of our query rewrite annotations on the                  pages 643–653. 
+                                                             3398 
+﻿Eraldo Fernandes, Cicero dos Santos, and Ruy Luiz Mi-             The  19th   International  Conference    on  Computa- 
+   lidiú.  2012.  Latent  structure  perceptron  with  fea-       tional Linguistics. 
+   ture  induction  for  unrestricted  coreference  resolu- 
+   tion.  In Joint Conference on EMNLP and CoNLL-              Kishore Papineni, Salim Roukos, Todd Ward, and Wei- 
+   Shared Task, pages 41–48.                                      Jing Zhu. 2002.  Bleu:  a method for automatic eval- 
+                                                                  uation of machine translation. In Proceedings of the 
+Mandar Joshi, Danqi Chen, Yinhan Liu, Daniel S Weld,              40th annual meeting of the Association for Compu- 
+   Luke Zettlemoyer, and Omer Levy. 2020.  Spanbert:              tational Linguistics, pages 311–318. 
+   Improving pre-training by representing and predict- 
+   ing spans.  Transactions of the Association for Com-        Haoruo Peng, Kai-Wei Chang, and Dan Roth. 2015.  A 
+   putational Linguistics , 8:64–77.                              joint framework for coreference resolution and men- 
+                                                                  tion  head  detection.   In Proceedings  of  the  Nine- 
+Mandar    Joshi, Omer    Levy,   Luke  Zettlemoyer,    and        teenth  Conference  on  Computational  Natural  Lan- 
+   Daniel  S  Weld.  2019.    Bert  for  coreference  reso- 
+                                                                  guage Learning, pages 12–21, Beijing, China. Asso- 
+   lution: Baselines  and  analysis.   In Proceedings  of         ciation for Computational Linguistics. 
+   the 2019 Conference on Empirical Methods in Nat- 
+   ural Language Processing and the 9th International          Jeffrey Pennington, Richard Socher, and Christopher D 
+   Joint Conference on Natural Language Processing                Manning. 2014. Glove: Global vectors for word rep- 
+   (EMNLP-IJCNLP), pages 5807–5812.                               resentation.  In Proceedings of the 2014 conference 
+
+                                                                  on empirical methods in natural language process- 
+Diederik P Kingma and Jimmy Ba. 2014.           Adam:    A 
+   method for stochastic optimization.     arXiv preprint         ing (EMNLP), pages 1532–1543. 
+
+   arXiv:1412.6980. 
+                                                               Jun Quan, Deyi Xiong, Bonnie Webber, and Changjian 
+Vineet   Kumar    and  Sachindra   Joshi.  2016.     Non-         Hu. 2019.  Gecor: An end-to-end generative ellipsis 
+   sentential question resolution using sequence to se-           and co-reference resolution model for task-oriented 
+   quence learning.   In Proceedings of COLING 2016,              dialogue. In Proceedings of the 2019 Conference on 
+   the 26th International Conference on Computational             Empirical Methods in Natural Language Processing 
+   Linguistics:   Technical  Papers,   pages  2022–2031,          and the 9th International Joint Conference on Natu- 
+   Osaka, Japan. The COLING 2016 Organizing Com-                  ral Language Processing (EMNLP-IJCNLP), pages 
+   mittee.                                                        4539–4549. 
+
+Kenton Lee, Luheng He, Mike Lewis, and Luke Zettle-            Alec  Radford,   Jeff  Wu,  Rewon  Child,    David  Luan, 
+   moyer.  2017.   End-to-end  neural  coreference  reso-         Dario Amodei, and Ilya Sutskever. 2019.  Language 
+   lution.  In Proceedings of the 2017 Conference on              models are unsupervised multitask learners. 
+   Empirical Methods in Natural Language Processing, 
+   pages 188–197.                                              Karthik Raghunathan, Heeyoung Lee, Sudarshan Ran- 
+                                                                  garajan, Nathanael Chambers, Mihai Surdeanu, Dan 
+Kenton Lee, Luheng He, and Luke Zettlemoyer. 2018.                Jurafsky,  and  Christopher  D  Manning.  2010.       A 
+   Higher-order coreference resolution with coarse-to-            multi-pass sieve for coreference resolution.    In Pro- 
+   ﬁne inference.   In Proceedings of the 2018 Confer-            ceedings of the 2010 Conference on Empirical Meth- 
+   ence of the North American Chapter of the Associ-              ods  in  Natural  Language  Processing,    pages  492– 
+   ation  for  Computational  Linguistics:   Human  Lan-          501. 
+   guage Technologies, Volume 2 (Short Papers), pages 
+   687–692.                                                    Pushpendre Rastogi,  Arpit Gupta,  Tongfei Chen,  and 
+                                                                  Mathias  Lambert.  2019.    Scaling  multi-domain  di- 
+Scott Martin, Shivani Poddar, and Kartikeya Upasani.              alogue  state  tracking  via  query  reformulation.  In 
+   2020.   MuDoCo:     Corpus for multidomain corefer-            Proceedings  of  the  2019  Conference  of  the  North 
+   ence resolution and referring expression generation.           American Chapter of the Association for Computa- 
+   In Proceedings of the 12th Language Resources and              tional Linguistics:  Human Language Technologies, 
+   Evaluation  Conference,  pages  104–111,  Marseille,           Volume 2 (Industry Papers), pages 97–105. 
+   France. European Language Resources Association. 
+
+Sebastian  Martschat  and  Michael  Strube.  2015.     La-     Abigail See, Peter J Liu, and Christopher D Manning. 
+   tent structures for coreference resolution.    Transac-        2017. Get to the point: Summarization with pointer- 
+   tions of the Association for Computational Linguis-            generator networks.    In Proceedings of the 55th An- 
+   tics, 3:405–418.                                               nual Meeting of the Association for Computational 
+                                                                  Linguistics (Volume 1:    Long Papers),  pages 1073– 
+Vincent Ng. 2010. Supervised noun phrase coreference              1083. 
+   research:  The ﬁrst ﬁfteen years.   In Proceedings of 
+   the 48th annual meeting of the association for com-         Hui Su, Xiaoyu Shen, Rongzhi Zhang, Fei Sun, Peng- 
+   putational linguistics , pages 1396–1411.                      wei Hu,  Cheng Niu,  and Jie Zhou. 2019.       Improv- 
+                                                                  ing  multi-turn  dialogue  modelling    with  utterance 
+Vincent   Ng  and   Claire  Cardie.  2002.     Identifying        rewriter.  In Proceedings of the 57th Annual Meet- 
+   anaphoric  and  non-anaphoric  noun  phrases  to  im-          ing of the Association for Computational Linguistics, 
+   prove  coreference  resolution.    In  COLING  2002:           pages 22–31. 
+                                                          3399 
+﻿Ashish  Vaswani,  Noam  Shazeer,  Niki  Parmar,  Jakob 
+   Uszkoreit,  Llion  Jones,  Aidan  N  Gomez,  Łukasz 
+   Kaiser, and Illia Polosukhin. 2017.    Attention is all 
+   you need.   In Advances in neural information pro- 
+   cessing systems, pages 5998–6008. 
+
+Oriol  Vinyals,  Meire  Fortunato,  and  Navdeep  Jaitly. 
+   2015.  Pointer networks.    In Advances in neural in- 
+  formation processing systems , pages 2692–2700. 
+
+Tsung-Hsien    Wen,   David   Vandyke,   Nikola   Mrkšic,´ 
+   Milica Gasic, Lina M Rojas Barahona, Pei-Hao Su, 
+   Stefan Ultes,  and Steve Young. 2017.      A network- 
+   based  end-to-end   trainable task-oriented  dialogue 
+   system.   In Proceedings of the 15th Conference of 
+   the European Chapter of the Association for Compu- 
+   tational Linguistics:  Volume 1, Long Papers, pages 
+   438–449. 
+
+Wei  Wu,  Fei  Wang,  Arianna  Yuan,  Fei  Wu,  and  Ji- 
+   wei Li. 2020.   CorefQA: Coreference resolution as 
+   query-based span prediction.    In Proceedings of the 
+   58th Annual Meeting of the Association for Compu- 
+   tational Linguistics, pages 6953–6963, Online. As- 
+   sociation for Computational Linguistics. 
+
+Wei Yang, Rui Qiao, Haocheng Qin, Amy Sun, Luchen 
+   Tan,  Kun  Xiong,  and  Ming  Li.  2019.   End-to-end 
+   neural  context  reconstruction  in  Chinese  dialogue. 
+   In  Proceedings  of  the  First  Workshop  on  NLP  for 
+   Conversational AI, pages 68–76, Florence, Italy. As- 
+   sociation for Computational Linguistics. 
+
+                                                         3400 
+﻿A     Appendices 
+
+A.1     Training details 
+
+The average run time for training our joint learn- 
+ing model is 6 hours using GTX 1080 Ti.  Based 
+on the GPT-2 architecture, our model has 148M 
+parameters.  For the attention heads used for pre- 
+dicting the referent in Equation 1, hyper-parameter 
+boundaries for L0      and J0   are:  1   L0     12 and 
+1   J0     12.  The best performance is obtained 
+when only using the last two decode layers (L0  = 2) 
+with 3 attention heads used in each layer (J0  = 3). 
+
+Hyper-parameters are tuned based on the averaged 
+performance of query rewrite and coreference reso- 
+lution on the development set. 
+
+A.2     Sample Model-Generated Failure Cases 
+
+We ﬁnd that our joint model makes mistakes when 
+the coreference signal is ambiguous and there is 
+complex dialogue context (e.g., having multiple 
+person names in an utterance). In a representative 
+example (Table  8), even though the joint model 
+predicts one of the coreference links correctly (one 
+-> call) and generates the corresponding rewritten 
+ span (call from Sana and Erica), it fails to infer 
+that the pronoun her refers to Deirdre, and simply 
+ignores the corresponding rewrite.  This is likely 
+because there are many female names that the pro- 
+noun her can refer to in this utterance, and these 
+types of complex cases are too infrequent in the 
+training corpus for the model to learn well. 
+
+A.3     Query Rewrite Annotation Guideline 
+
+The  annotation  guidelines  for  collecting  query 
+rewrites on the MuDoCo dataset are provided in 
+the following pages.        Note that we annotate the 
+rewrite label for every utterance, including the sys- 
+tem response, even though they are not used in our 
+experiments. 
+
+  Dialogue        usr: Answer the call. 
+  Context         sys: Its Sana and Erica, however, Deirdre on the other line and said its an emergency. 
+  User Query      Very well, cancel the ﬁrst one and put her through. 
+  Rewrite Label   Very well, cancel the call with Sana and Erica and put Deirdre through. (one -> call, her -> Deirdre) 
+  seq2seq+pg      Very well, cancel the ﬁrst message and put her through 
+  QR-only         Very well, cancel Deirdre and put her through. 
+  Joint           Very well, cancel the call from Sana and Erica through. (one -> call, her -> Sana) 
+
+Table 8:  A complex dialogue example where all systems fail to rewrite correctly.  Ground-truth and prediction of 
+coreference are appended correspondingly. Rewritten parts are highlighted in bold. 
+
+                                                            3401 
+﻿MuDoCo Grading Guideline 
+
+Oóeróieô 
+
+In ãhiÜ  pØoj ecãŧ úoè ôill  be gióen a conóeØÜaãion  beãôeen a  èÜeØ and a óiØãèal aÜÜiÜãanãŬ CeØãain  paØãÜ of ãhe  èããeØanceÜ 
+
+źboãhƌ èÜeØ and aÜÜiÜãanãŻ  mig hã  Øe×èiØe  pØeóioèÜ conãeùã ão  be f èllú  èndeØÜãoodŬ The goal of the proj ect is to make 
+miÃimal changes to the current turn so that it can  be understood independentlúŧ ôithout needing access to the prior 
+conteùtŬ T hiÜ  maú  mean one  źoØ  moØeŻ of ÜeóeØal ãhingÜŦƌ 
+
+    ●  Replacing a  pronoun ôiãh  iãÜ f èll  ØefeØenã 
+
+    ●  Spelling oèã ãhe conãenã of an elided phrase 
+
+    ●  Adding elemenãÜ  menãioned  in ãhe  pØioØ conãeùã ãhaã aØe  noô a  paØã of ãhe  èndeØÜãood Common Ground of ãhe 
+
+       conóeØÜaãionŬƌ 
+
+HeØe  iÜ a Üimple eùample ão geã  èÜ ÜãaØãedŬ T hiÜ  iÜ a  mèlãiƀãèØn conóeØÜaãion ãhaã conãainÜ a  ØefeØØing eùpØeÜÜion  Ƈãhaã 
+ôeekƈŬ If ôe onlú  had acceÜÜ ão ãhe  ƇcèØØenãƈ ãèØnŧ ôe ôoèldnƊã  be able ão  ØeÜolóe ãhe  meaning of  Ƈãhaã ôeekƈű alÜoŧ ôe 
+ôoèld  incoØØecãlú  ØeÜolóe ãhe  inãended  locaãion of ãhe ×èeÜãion ão ãhe ÜpeakeØƊÜ  locaãion  inÜãead of ão Sao  Paèloŧ aÜ ãhe 
+pØeóioèÜ conãeùã  makeÜ cleaØ  iÜ acãèallú  inãendedŬƌ 
+
+OèØ goal  in ãhiÜ  pØoj ecã  iÜ ão  ØeôØiãe those parts of the current turn thatƌrequire conteùtŬ  HeØeŧ ôe can  Øeplace  Ƈãhaã 
+ôeekƈ ôiãh  Ƈneùã ôeekƈŧ and  inÜeØã  Ƈin Sao  Paèloƈ ão alloô ãhe coØØecã  locaãion ão  be  infeØØed f Øom ãhe  Øe×èeÜãŬƌ 
+
+ƌ Notice that ôe do not otherôise alter the rest of the utteranceŧ  beúond these minimal changesŬ 
+
+Case bú Case Guidelines 
+
+We  inãØodèce oèØ  ØefeØence  Ų ellipÜiÜ  ØeÜolèãion gèideline  in ãhe folloôing caãegoØieÜŦ 
+
+   ďŬ  Do reôrite ellipsis as ôell as references 
+
+   ĐŬ  Do not paraphrase or summariÿe  but do use the phrasing that appeared in the conteùtƌ 
+
+   đŬ  A special case eùceptionŦ callsŧ messagesŧ reminders 
+
+   ĒŬ  Multiple references 
+
+   ēŬ  Data errors 
+
+To foØmallú deĆne ôhaã an appØopØiaãe  ƇØeÜolèãionƈ of a  ØefeØence  Ų ellipÜiÜ  iÜŧ ôe  inãØodèce ãhe concepã ofƌ minimal 
+changesŧ ôhich  haÜ ãhe folloôing  pØopeØãieÜ ôe ôill  illèÜãØaãe ôiãh eùampleÜ  beloôŦ 
+
+   ďŬ  Yoè  maú add  infoØmaãion ãhaã ôaÜ eùpliciãlú  èããeØed  in one of ãhe  pØeóioèÜ ãèØnÜ of ãhe conóeØÜaãionŬƌ 
+
+   ĐŬ  Yoè Ühoèld  notƌadd  moØe  infoØmaãion ãhan  neceÜÜaØú ão  make ãhe  èããeØance  èndeØÜãandable ôiãhoèã addiãional 
+       conãeùãŧ eóen  if Üèch  infoØmaãion  iÜ aóailableŬƌ 
+
+                                                               3402 
+﻿   đŬ  Special caÜe eùcepãionŦ  ØefeØenceÜ ão callÜŧ  meÜÜageÜŧ and  ØemindeØÜ donƊã  need addiãional  ØeÜolèãion  beúond 
+       ØefeØence ão  Ƈãhe callƈŧ  Ƈãhe  meÜÜageƈŧ oØ  Ƈãhe  ØemindeØƈŬƌ 
+
+Do  reôrite ellipsis as ôell as  references 
+
+Eùample ďŦ 
+
+AÜ ôe can Üeeŧ ãhe  inãended ãime of ãhe cèØØenã  èããeØance  iÜ  èndeØÜãood ão  be  ƇeaØlú  neùã ôeekƈŧ Üince ãhaã  iÜ ãhe ãime 
+ãhaã  iÜ added ão ãhe common gØoènd  in a  pØeóioèÜ ãèØn  in ãhe conóeØÜaãion aÜ  Øeleóanã ão ãhiÜ ôeaãheØ  in×èiØúŬ 
+
+HoôeóeØŧ  if ôe donƊã  haóe ãhiÜ  infoØmaãionŧ ôe ôoèld  naãèØallú  inãeØpØeã ãhe ãime of ãhe cèØØenã ãèØn aÜ  ƇnoôŰƈŬ 
+ConÜe×èenãlúŧ ôe  make a  minimal change ão ãhe cèØØenã ãèØn  bú  inÜeØãing ãhiÜ ãime  infoØmaãionŦƌ 
+
+Eùample ĐŦ 
+
+In ãhiÜ caÜeŧ ãhe  èÜeØ elided ãhe enãiØe claèÜe  ƇiÜ  iã going ão Ünoôƈŧ ôhich ôe Ühoèld  ØecoóeØŦ 
+
+Eùample đŦ 
+
+We  maú alÜo Üee caÜeÜ of  noèn  phØaÜeÜ ôiãh Üome foØm of ellipÜiÜŬ T heÜe aØe  noã  impliciã aØgèmenãÜ  bèã  ØaãheØ eùpliciãlú 
+menãionedŧ  bèã  haóe Üome partially  miÜÜing  infoØmaãionŬ In Üèch a caÜe ôe ôanã ão Ćll ãhoÜe oèã accoØding ão oèØ  ØèleÜ 
+ão enÜèØe ãhaã ãheú aØe  ØecoóeØable  baÜed on ãhe cèØØenã ãèØn aloneŦ 
+
+T he  Øeleóanã  NP  heØe  iÜ  Ƈãhe óeØÜionƈŧ ôhich ôe ôanã ão Üpell oèã eùpliciãlú aÜƌ Ƈãhe óeØÜion of SomeôheØe OóeØ ãhe 
+Rainboô ƈŦ 
+
+                                                                 3403 
+﻿Do  not  paraphrase or summariÿe  but do  use t he  phrasing t hat appeared in t he conteùtƌ 
+
+Do not rephrase  Ų summariÿeŬ Insteadŧ stick to the phrasing that appears in the conteùt as much as possibleŬƌWe gióe 
+
+ÜeóeØal eùampleÜ of ãhiÜ  beloôŬƌ 
+
+Eùample ďŦƌ 
+
+In ãhiÜ caÜeŧ ãhe deÜiØed  behaóioØ  iÜ ão Üimplú  ØeÜolóe  ƇãhiÜƈ  inão  ƇãhiÜ ÜãoØúƈŧ  ØaãheØ ãhan  pØoóiding a  paØaphØaÜe ãhaã 
+collecãÜ  infoØmaãion f Øom all of ãhe  pØeóioèÜ ãèØnÜ ão cØeaãe a  phØaÜe ãhaã ôaÜnƊã acãèallú  èããeØed  in ãhe conóeØÜaãion aã 
+allŬ T heØe  iÜ a Üing le ÜãoØú ongoing  in ãhiÜ conãeùãŧ Üo ãheØeƊÜ  noã  need foØ a f èlleØ deÜcØipãion of ãhiÜ enãiãú Ŧƌ 
+
+Eùample ĐŦ 
+
+T heØe  iÜ an  implied aØgèmenã  heØe  źØoèg hlúŧ ÜãØeamƌit and Üaóe it ŬŬŬŻŧ ôhich ôe can  ØecoóeØ f Øom ãhe conãeùãŬ  HeØeŧ ôe 
+chooÜe ãhe ÜimpleÜã foØm ôe can  èÜe ão compleãe ãhe  èããeØanceŧ and do  noã add  infoØmaãion acØoÜÜ ãèØnÜŬƌ 
+
+A special case eùceptionŦ Callsŧ  messagesŧ  reminders 
+
+FoØ ãheÜe enãiãieÜŧ úoè donƊã  need ão  ØeÜolóe  nominal ellipÜiÜ oØ ôØiãe oèã  iãÜ conãenã  in f èllŧ j èÜã call ãheÜe enãiãieÜ  Ƈãhe 
+callƈŧ  Ƈãhe  meÜÜageƈŧ  Ƈãhe  ØemindeØƈŬ T hiÜ  iÜ an eùcepãion ão ãhe  ØèleÜ aboóe ž ãheØe  iÜ  no  need ão  pØoóide addiãional 
+infoØmaãion eóen  if  iã  pØeÜenã  in ãhe eùchangeŬ ƌ 
+
+Eùample ďŦ 
+
+                                                                  3404 
+﻿RefeØence  iÜ alØeadú  made ão  Ƈãhe callƈŧ and ãheØe  iÜ onlú one call  ØefeØenced  in ãhiÜ eùchangeŧ Üo  noãhing  needÜ ão  be 
+done  heØeŦ 
+
+Eùample ĐŦ 
+
+LikeôiÜeŧ ãheØe  iÜ j èÜã one  meÜÜage  being diÜcèÜÜed  heØeŧ Üo ãheØe  iÜ  no  need foØ  ØeÜolèãion oØ added  infoØmaãionŬƌ 
+
+Eùample đŦ 
+
+HeØe ôe  haóe a  pØonoèn ãhaã  needÜ ão  be  ØeÜolóed ão a  noèn  phØaÜeŬ T he Üimple  noèn  phØaÜe  Ƈãhe  ØemindeØƈ  iÜ all 
+
+ãhaãƊÜ  neededŧ  pleaÜe donƊã add  infoØmaãion aboèã ãhe conãenã of ãhe  ØemindeØŧ Üince ãhiÜ  ØemindeØ  iÜnƊã ambigèoèÜ 
+ôiãh anú oãheØ  ØemindeØ  in ãhe conãeùãŬƌ 
+
+Multiple  references 
+
+If ãheØe aØe  mèlãiple  ØefeØenceÜ ãoôaØdÜ ãhe Üame enãiãúŧ úoè onlú  need ão  ØeÜolóe  iã  in ãhe ĆØÜã oneŬƌIf ãheØe  iÜ a 
+ØefeØence ãoôaØdÜ an enãiãú  in ãhe  èããeØance  iãÜelfŧ úoè donƊã  need ão  ØeÜolóe  iã aã all Üince  iãƊÜ alØeadú f èllú  inãeØpØeãable 
+
+f Øom ãhaã ãèØn aloneŬƌ 
+
+Eùample ďŦ 
+
+T he cèØØenã ãèØn conãainÜ ãôo  pØonoènÜ  ØefeØØing ão ãhe Üame  indióidèalÜŬ Once ãhe ĆØÜã  pØonoèn  iÜ  ØeÜolóedŧ  iã 
+pØoóideÜ a  ØefeØence foØ ãhe Üecond  pØonoèn ôiãhin ãhe Üame ÜenãenceŬ T heØefoØeŧ ôe onlú  need ão  ØeÜolóe ãhaã ĆØÜã 
+
+                                                                  3405 
+﻿inÜãance  źin facãŧ  ØeÜolóing ãhe Üecond  pØonoèn  leadÜ ão an  ènnaãèØal  paØaphØaÜe ãhaã Ühoèld alôaúÜ  be aóoidedŻŦƌ 
+
+Eùample ĐŦ 
+
+T he  pØonoèn  ƇheØƈ  ØeceióeÜ a  ØefeØenã ôiãhin ãhe cèØØenã ãèØn  źnamelúŧ  Ƈmú daèg hãeØƇŻŧ Üo ãheØe  iÜ  no  need ão do 
+anúãhing  heØeŬ Yoè Ühoèld Ükipŧ and  noã Üpell oèã ãhe  ØefeØenã of ãhe  pØonoènŬƌ 
+
+Data errors 
+
+Some ãimeÜ ãhe  Øe×èeÜã  iãÜelf coèld  be faèlãúŧ  heØeƊÜ a coèple of caÜeÜŦŦ 
+
+Eùample ďŦ 
+
+W hen ãheØe  iÜ ambigèiãú  in ãhe  ØefeØence  Ų  nominal ellipÜiÜŧ úoè Ühoèld Ükip 
+
+HeØe Üince ãheØe aØe ãôo enãiãieÜŧ  ƇJameÜƈ and  ƇSamƈŧ  boãh common  male  nameÜŧ  iã  iÜ  impoÜÜible ão deãeØmine  iãÜ 
+ØefeØenãŬ Yoè Ühoèld Ükip  in ãhiÜ caÜe 
+
+                                                               3406 

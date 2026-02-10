@@ -1,0 +1,487 @@
+﻿                                            Can You Unpack That? 
+                           Learning to Rewrite Questions-in-Context 
+
+                          Ahmed Elgohary, Denis Peskov, Jordan Boyd-Graber∗ 
+
+           Department of Computer Science, UMIACS , iSchool, Language Science Center 
+                                       University of Maryland, College Park 
+                             {elgohary,            dpeskov,           jbg}@cs.umd.edu 
+
+                        Abstract 
+                                                                                         Question Rewriting 
+
+     Question  answering  is  an  AI-complete  prob- 
+     lem,  but  existing  datasets  lack  key  elements            Q1:   What happened in 1983?      What happened to Anna  
+                                                                                                          Vissi in 1983? 
+     of language understanding such as coreference 
+     and  ellipsis  resolution.  We  consider  sequen-            A1: In May 1983, she marries Nikos Karvelas, a composer 
+     tial question answering: multiple questions are 
+     asked  one-by-one  in  a  conversation  between                        Did they have any          Did  Anna Vissi and  
+                                                                   Q2:                               Nikos Karvelas have any  
+     a  questioner   and  an  answerer.     Answering                           children?               children together?  
+     these  questions  is  only  possible  through  un- 
+     derstanding  the  conversation  history.    We  in-          A2: In November, she gave birth to her daughter Soﬁa 
+     troduce the task of question-in-context rewrit-                                                 Did Anna Vissi have any  
+     ing:  given the context of a conversation’s his-              Q3:    Did she have any other     other children than her  
+                                                                                children?  
+     tory,  rewrite  a  context-dependent  into  a  self-                                                daughter Soﬁa?   
+     contained question with the same answer.  We                 A3: I don’t know 
+     construct, CANARD, a dataset of 40,527 ques- 
+     tions based on QUAC (Choi et al., 2018) and 
+                                                                  Figure 1:   Question-in-context rewriting task.      The in- 
+     train  Seq2Seq  models  for  incorporating  con- 
+                                                                  put to each step is a question to rewrite given the dialog 
+     text into standalone questions. 
+                                                                  history which consists of the dialog utterances (ques- 
+                                                                  tions  and  answers)  produced  before  the  given  ques- 
+1    Introduction 
+                                                                  tion  is  asked.  The  output  is  an  equivalent,  context- 
+                                                                  independent paraphrase of the input question. 
+Question Answering (QA) is an AI complete prob- 
+lem (Webber, 1992), but existing QA  datasets do 
+not rise to the challenge: they lack key NLP prob-                questions in an information-seeking dialogs.  Un- 
+lems like anaphora resolution, coreference disam-                 like MRC , CQA requires models to link questions 
+biguation, and ellipsis resolution. The logic needed              together to resolve the conversational dependencies 
+to answer these types of questions requires deeper                between them:  each question needs to be under- 
+NLP  understanding that simulates the context in                  stood in the conversation context.           For example, 
+which humans naturally answer questions.                          the question  “What was he like in that episode?” 
+   Neural techniques question answering have im-                  cannot be understood without knowing what  “he” 
+proved (Devlin et al., 2018) machine reading com-                 and  “that episode” refer to, which can be resolved 
+prehension (Rajpurkar et al., 2016, MRC): comput-                 using the conversation context. 
+ers can take a single question and extract answers                   We reduce challenging, interconnected CQA ex- 
+from datasets like Wikipedia. However, QA models                  amples to independent,  stand-alone MRC  to cre- 
+struggle to generalize when questions do not look                 ate  CANARD—Context  Abstraction:               Necessary 
+like the standalone questions systems in training                 Additional Rewritten Discourse—a new dataset1 
+
+data: e.g., new genres, languages, or closely-related             that rewrites QUAC (Choi et al., 2018) questions. 
+tasks (Yogatama et al., 2019).                                    We crowdsource context-independent paraphrases 
+   Conversational question answering (Reddy et al.,               of QUAC questions and use the paraphrases to train 
+2019, CQA) is a generalization that ask multiple                  and evaluate question-in-context rewriting. 
+
+     ∗  Now at Google AI Zürich                                       1http://canard.qanta.org 
+
+                                                            5918 
+
+                 Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing 
+               and the 9th International Joint Conference on Natural Language Processing, pages 5918–5924, 
+                Hong Kong, China, November 3–7, 2019. ©2019 Association for Computational Linguisticsc 
+﻿       Characteristic                        Ratio            tion answering dataset about specific Wikipedia 
+      Answer Not Referenced                   0.98             sections. QUAC uses a pair of workers—a “student” 
+       Question Meaning Unchanged             0.95             and a “teacher”—to ask and respond to questions. 
+      Correct Coreferences                     1.0            The “student” asks questions about a topic based 
+       Grammatical English                     1.0            on only the title of the Wikpedia article and the 
+      Understandable w/o Context              0.90            title of the target section. The “teacher” has access 
+                                                              to the full Wikipedia section and provides answers 
+Table  1:  Manual  inspection  of  50  rewritten  context-    by selecting text that answers the question.  With 
+independent questions from CANARD  suggests that the          this methodology,  QUAC  gathers 98k questions 
+new questions have enough context to be independently          across 13,594 conversations. We take their entire 
+understandable.                                               dev set and a sample of their train set and create a 
+
+                                                              custom JavaScript task in Mechanical Turk that al- 
+   Section 2 formally defines the task of question            lows workers to rewrite these questions. JavaScript 
+de-contextualization.       Section  3  constructs  CA-       hints help train the users and provides automated, 
+NARD , a new dataset of question-in-context with              real-time feedback. 
+
+corresponding  context-independent  paraphrases.                 We provide workers with a comprehensive set 
+Section  5  analyzes  our  rewrites  (and  the  under-        of instructions and task examples.         We ask them 
+lying methodology) to understand the linguistic               to rewrite the questions in natural sounding En- 
+phenomena that make CQA difficult. We build sev-              glish while preserving the sentence structure of the 
+eral baseline rewriting models and compare their              original question. We discourage workers from in- 
+BLEU  scores to our human rewrites in Section 4.              troducing new words that are unmentioned in the 
+                                                              previous utterances and ask them to copy phrases 
+2    Defining Question-In-Context Rewrites                    when appropriate from the original question. These 
+
+                                                              instructions ensure that the rewrites only resolve 
+We formally define the task of question-in-context            conversation-dependent ambiguities. Thus, we en- 
+rewriting (de-contextualization). Given a conversa-           courage workers to create minimal edits; in Sec- 
+tion topic t and a history H of m − 1 turns, each             tion 5.2, we take advantage of this to use BLEU for 
+turn k is a question q    and an answer a ; the task is       evaluating model-generated rewrites. 
+                        i                   i 
+to generate a rewrite q′     for the next question qm            We display the questions in the conversation one 
+                          m 
+based on H . Since qm  is part of the conversation,            at a time, since the rewrites should include only the 
+its meaning often involves references to parts of             previous utterance. After a rewrite to the question is 
+its preceding history. A valid rewrite q′      should be       submitted, the answer to the question is displayed. 
+                                            m 
+self-contained: a correct answer to q′      by itself is a    The next question is then displayed. This repeats 
+                                         m 
+correct answer to qm  combined with the question’s            until the end of the conversation.  The full set of 
+preceding history H .                                         instructions and the data collection interface are 
+   Figure 1 shows the assumptions of CQA and how              provided in the appendix. 
+they are made explicit in rewrites. The first ques-              We apply quality control throughout our collec- 
+tion omits the title of the page (Anna Vissi), the            tion process.  During the task, JavaScript checks 
+second question omits the answer to the first ques-            automatically monitor and warn about common er- 
+tion (replacing both Anna Vissi and her husband               rors: submissions that are abnormally short (e.g., 
+with the pronoun “they”), and the last question adds          ‘why’), rewrites that still have pronouns (e.g., ‘he 
+a scalar implicature that must be resolved.                   wrote this album’), or ambiguous words (e.g., ‘this 
+                                                               article’, ‘that’). Many QUAC questions ask about 
+3    Dataset Construction 
+                                                              ‘what/who else’ or ask for ‘other’ or ‘another’ en- 
+We elicit paraphrases from human crowdworkers                 tity. For that class of questions, we ask workers to 
+to make previously context-dependent questions                use a phrase such as ‘other than’, ‘in addition to’, 
+unambiguously answerable. Through this process,               ‘aside from’, ‘besides’, ‘together with’ or ‘along 
+we resolve difficult coreference linkages and cre-            with’ with the appropriate context in their rewrite. 
+
+ate a pair-wise mapping between ambiguous and                    We  gather  and  review  our  data  in  batches  to 
+context-enriched questions.       We derive CANARD             screen potentially compromised data or low quality 
+from QUAC (Choi et al., 2018), a sequential ques-             workers. A post-processing script flags suspicious 
+
+                                                         5919 
+﻿  ORIGINAL: Was this an honest mistake by                                                        Dev       Test 
+  the media?                                                           Copy                      33.84     36.25 
+  REWRITE: Was the claim of media regarding                            Pronoun Sub               47.72     47.44 
+  Leblanc’s room come to true?                                         Seq2Seq                   51.37     49.67 
+  ORIGINAL: What was a single from their al-                           Human Rewrites*                59.92 
+
+  bum? 
+  REWRITE: What was a single from horslips’                    Table 3:  BLEU  scores of the baseline models on devel- 
+  album?                                                       opment  and  test  data.  Seq2Seq  improves  up  to  four 
+  ORIGINAL: Did they marry?                                    points over naive baselines but still well below human 
+                                                               accuracy.   Human  accuracy  (*)  is  computed  from  a 
+  REWRITE: Did Hannah Arendt and Heideg-                       small subset of the validation set. 
+  ger marry? 
+
+Table 2:  Not all rewrites correctly encode the context        4    Baselines 
+required to answer a question.  We take two failures to 
+provide examples of the two common issues: Changed             We compare three baseline models for the question- 
+Meaning  (top) and Needs Context  (middle).       We pro-      in-context rewriting task.      In the  Copy baseline, 
+vide an example with no issues (bottom) for compari-           the rewrite q′    is set to be the same as the input 
+                                                                              m 
+son. 
+                                                               question qm  without making any changes. 
+                                                                  We also try a Pronoun Substitution baseline in 
+                                                               which the first pronoun in qm  is replaced with the 
+rewrites and workers who take and abnormally long              topic entity of the conversation. We use the title of 
+or short time. We flag about 15% of our data. Ev-              the corresponding Wikipedia article to the original 
+ery flagged question is manually reviewed by one               QUAC conversation as the topic entity. Similar to 
+of the authors and an entire HIT is discarded if one           the Copy baseline, the training data is not used in 
+is deemed inadequate. We reject 19.9% of submis-               that baseline. 
+sions and the rest comprise CANARD . Additionally,                Unlike the previous baselines which do not use 
+we filter out under-performing workers based on                our rewrites as training data, the third baseline is 
+these rejections from subsequent batches. To min-              a neural sequence-to-sequence (Seq2Seq) model 
+imize risk, we limit the initial pool of workers to            with attention and a copy mechanism (Bahdanau 
+those that have completed 500 HITs with over 90%               et al., 2015; See et al., 2017).      We construct the 
+accuracy and offer competitive payment of $0.50                input sequence by concatenating all utterances in 
+per HIT .                                                      the history H , prepending them to qm , and adding a 
+                                                               special separator token between utterances. We use 
+   We  verify  the  efficacy  of  our  quality  control 
+                                                               a bidirectional LSTM encoder-decoder model with 
+through manual review. A random sample of fifty 
+                                                               shared the word embeddings between the encoder 
+questions  sampled  from  the  final  dataset  is  re-                            2 
+                                                               and the decoder. 
+viewed for desirable characteristics by a native En- 
+                                                                  Since questions are written by humans, a human 
+glish speaker in Table 1. Each of the positive traits 
+                                                               rewrites are the upper-bound for this task. However, 
+occurs in 90% or more of the questions. Based on 
+                                                               annotators (especially crowdworkers) can be incon- 
+our sample, our edits retain grammaticality, leave 
+                                                               sistent or disagree. To estimate the human accuracy, 
+the question meaning unchanged, and use pronouns 
+                                                               we collect 100 pairs of rewritten questions; each 
+unambiguously.       There are rare occasions where 
+                                                               pair has two rewrites of the same question (in its 
+workers use a part of the answer to the question 
+                                                               given context) by two different workers. We manu- 
+being rewritten or where some of the context is left 
+                                                               ally verify that all rewrites are valid and then use 
+ambiguous. These infrequent mistakes should not 
+                                                               the pair of rewrites as a hypothesis and a reference. 
+affect our models. We provide examples of failures 
+in Table 2.                                                       Table 3 shows the BLEU  scores produced by the 
+                                                               baselines and humans over both the validation and 
+   We use the rewrites of  QUAC ’s development                 the test sets.3   Although a well-trained standard 
+set as our test set (5,571 question-in-context and 
+corresponding rewrite pairs) and use a 10% sample                 2We initialize the embeddings with GloVE (Pennington 
+
+                                                               et al., 2014) and train with a batch-size of 16 for 200000 steps. 
+of QUAC ’s training set rewrites as our development            We use OpenNMT (Klein et al., 2018) implementation. 
+set (3,418); the rest are training data (31,538).                 3We use multi-bleu-detok.perl (Sennrich et al., 2017) 
+
+                                                          5920 
+﻿                                                                   Label          Text 
+   10 
+                                                         A 
+                                                         v         QUESTION       How long did he stay there? 
+                                                         e 
+                                                         r 
+  7.5                                                              REWRITE        How long did Cito Gaston stay at the 
+                                                         a 
+                                                        g 
+                                                         e                        Jays? 
+                                                           
+    5 
+                                                         L                        Cito Gaston 
+                                                         e 
+                                                         n                        Q: What did Gaston do after the world 
+                                                        g 
+  2.5 
+                                                         t 
+                                                         h                         series? 
+
+    0 
+                                                                   HISTORY         . . . 
+  0.5                                                                             Q: Where did he go in 2001? 
+                                                         P 
+                                                         r                        A: In 2002, he was hired by the Jays as 
+                                                         o 
+  0.4 
+                                                         n                         special assistant to president and chief 
+                                                         o 
+                                                         u 
+  0.3 
+                                                         n 
+                                                                                  executive officer Paul Godfrey. 
+                                                           
+                                                         R 
+  0.2 
+                                                         a 
+                                                         t 
+                                                         i 
+                                                         o 
+  0.1                                                            Table 4:  An example that had over ten flagged proper 
+    0                                                            nouns in the history. Rewriting requires resolving chal- 
+  2.5 
+                                                         P       lenging coreferences. 
+                                                         r 
+                                                         o 
+                                                        p 
+    2 
+                                                         e 
+                                                         r 
+                                                           
+                                                         N 
+  1.5 
+                                                         o 
+    1                                                    u 
+                                                         n 
+                                                                 biguous than those without any. Only 0.9% of these 
+                                                         R 
+                                                         a 
+  0.5 
+                                                         t 
+                                                         i       have pronouns that span more than one category 
+    0                                                    o 
+
+         Original  Pronoun Sub Reference    Seq2Seq              (e.g.,  ‘she’  and  ‘his’).   Hence,  pronouns  within 
+                                                                 a single sentence are likely unambiguous.             How- 
+Figure 2:  Human rewrites are longer, have fewer pro-            ever, 75.0% of the aggregate history has pronouns 
+nouns,  and have more proper nouns than the original             and the percentage of mixed category pronouns in- 
+QUAC     questions.    Rewrites  are  longer  and  contain       crease to 27.8% of our data.  Therefore, pronoun 
+more proper nouns than our Pronoun Sub baseline and              disambiguation potentially becomes a problem for 
+trained Seq2Seq model.                                           a quarter of the original data. An example is pro- 
+
+                                                                 vided in Table 4. 
+
+neural sequence-to-sequence improves 2–4 BLEU                       Approximately one-third of the questions gen- 
+points over naive baselines, it is still 9 BLEU points           erated by our pronoun-replacement baseline are 
+below  human-accuracy.          We  analyze  sources  of         within 85% string similarity to our rewritten ques- 
+errors in the following section.                                 tions. That leaves two-thirds of our data that cannot 
+                                                                 be solved with pronoun resolution alone. 
+5    Dataset and Model Analysis 
+
+We analyze our dataset with automatic metrics after              5.2    Model Analysis 
+validating the reliability of our data (Section 3). We 
+compare our dataset to the original QUAC ques-                   By  manually  examining  the  predictions  of  the 
+tions and to automatically generated questions by                seq2seq model, we notice that the main source of 
+our models. Then, we manually inspect the sources                errors is that the model tends to find a short path 
+of rewriting errors in the seq2seq baseline.                     to completing the rewrites.        That often results in 
+                                                                 under-specified questions as in Example 1 in Ta- 
+5.1    Anaphora Resolution and Coreference                       ble 5, question meaning change as in Example 2 or 
+Our rewrites are longer, contain more nouns and                  meaningless questions as in Example 3. 
+
+less pronouns, and have more word types than the                    Another source of errors is having related entities 
+original data. Machine output lies in between the                mentioned in the context as Example 4 in Table 5, 
+two human-generated corpora, but quality is dif-                 where the model confused “Copa America” with 
+ficult to assess.     Figure 2  shows these statistics.          “Argentina”. The model also struggles with listing 
+We motivate our rewrites by exploring linguistic                 multiple entities mentioned in different parts of the 
+properties of our data.       Anaphora resolution and            context.    Example 5 in Table 5 show the output 
+coreference are two core NLP  tasks applicable to                and the reference rewrites of the question  “Did she 
+this dataset, in addition to the downstream tasks                have any more works than those 3?”, where two of 
+evaluated in Section 4.                                          the three entities—“United States of Banana”, “La 
+   Pronouns occur in 53.9% of QUAC questions.                    Comedia” and “Asalto al tiempo”—are lost in the 
+Questions with pronouns are more likely to be am-                rewrite. 
+
+                                                            5921 
+﻿      Seq2Seq output                                 Reference 
+  1   What did Chamberlain’s men do?                What did Chamberlain’s men do during the Battle of 
+                                                     Gettysburg? 
+  2   How many games did Ozzie Smith win?           How many games did the Cardinals win while Ozzie 
+                                                     Smith played? 
+  3   Did 108th get to the finals?                  Did the US Women’s Soccer Team get to the finals in 
+                                                    the 1999 World Cup? 
+  4   Did Gabriel Batistuta reside in any other     Besides Argentina, did Gabriel Batistuta reside in any 
+      countries, besides touring in the Copa         other countries? 
+      America? 
+  5   Did La Comedia have any more works            Did Giannina Braschi have any more works than United 
+      than La Comedia 3?                             States of Banana, La Comedia and Asalto al tiempo? 
+
+Table 5: Example erroneous rewrites generated by the Seq2Seq models and their corresponding reference rewrites. 
+The dominant source of error is the model tendency to produce short rewrites (Examples 1–3).        Related entities 
+(Copa America and Argentina in Example 4) distract the model. The model struggles with listing multiple entities 
+mentioned in different parts of the context (Example 5). 
+
+6    Related Work and Discussion                            vary in difficulty (Sugawara et al., 2018),  exist- 
+                                                            ing research either introduces new benchmarks of 
+Recent work in CQA  has used simple concatena- 
+                                                            difficult (adversarial) stand-alone questions (Dua 
+tion (Elgohary et al., 2018), sequential neural mod- 
+                                                            et al., 2019; Wallace et al., 2019, inter alia), or mod- 
+els (Huang et al., 2019), and transformers (Qu et al., 
+                                                            els that simplify hard questions through paraphras- 
+2019a) for modeling the interaction between the 
+                                                            ing (Dong et al., 2017) or decomposition (Talmor 
+conversation history,  the question and reference 
+                                                            and Berant, 2018). We aim at studying QA models 
+documents. Some of the components in those mod- 
+                                                            that can ask for human assistance (feedback) when 
+els, such as relevant history turn selection (Qu et al., 
+                                                            they struggle to answer a question. 
+2019b), can be adopted in question rewriting mod- 
+                                                               The reading comprehension setup of CQA pro- 
+els for our task.  An interesting avenue for future         vides  a  controlled  environment  where  the  main 
+work is to incorporate deeper context, either from 
+                                                            source of difficulty is interpreting a question in 
+other modalities (Das et al., 2017) or from other 
+                                                            its  context.  The  interactive  component  of  CQA 
+dialog comprehension tasks (Sun et al., 2019). 
+                                                            also provides a natural mechanism for improving 
+   Parallel to our work, Rastogi et al. (2019) and Su 
+                                                            rewriting. When the computer cannot understand 
+et al. (2019) introduce utterance rewriting datasets 
+                                                            (rewrite) a question because of complicated con- 
+for dialog state tracking. Rastogi et al. (2019) cov- 
+                                                            text,  missing  world  knowledge,  or  upstream  er- 
+ers a narrow set of domains and the rewrites of 
+                                                            rors (Peskov et al., 2019) in the course of a con- 
+Su et al. (2019) are based on Chinese dialog with 
+                                                            versation, it should be able to ask its interlocutor, 
+two-turn fixed histories. In contrast, CANARD has 
+                                                            “can you unpack that?”       This dataset helps start 
+histories of variable turn lengths, covers wider top- 
+                                                            that conversation; the next steps are developing and 
+ics, and is based on CQA . 
+                                                            evaluating models that efficiently decide when to 
+   Training question rewriting using reinforcement 
+                                                            ask for human assistance, and how to best use this 
+learning with the task accuracy as reward signal            assistance. 
+is explored in retrieval-based QA (Liu et al., 2019) 
+and in MRC  (Buck et al., 2018). A natural question         Acknowledgments 
+is whether reinforcement learning could learn to 
+                                                            We thank Jo Shoemaker and Michelle Yuan for 
+retain the necessary context to rewrite questions in 
+CQA .  However, our dataset could be used to pre-           crowdsourcing  feedback.        This  work  was  sup- 
+train a question rewriter that can further be refined       ported by NSF  grant IIS-1822494.        Boyd-Graber 
+using reinforcement learning.                               and Peskov were also supported by IIS-1748663. 
+   More  broadly,    we   hope   CANARD      can  drive     Any opinions, findings, conclusions, or recommen- 
+human-computer collaboration in  QA  (Feng and              dations expressed here are those of the authors and 
+Boyd-Graber, 2019).       While  questions  typically       do not necessarily reflect the view of the sponsors. 
+
+                                                       5922 
+﻿References                                                     Ye Liu, Chenwei Zhang, Xiaohui Yan, Yi Chang, and 
+                                                                  Philip S Yu. 2019.    Generative question refinement 
+Dzmitry Bahdanau, Kyunghyun Cho, and Yoshua Ben-                  with deep reinforcement learning in retrieval-based 
+   gio.  2015.   Neural  machine  translation  by  jointly        QA  system.    In  Proceedings  of  the  ACM  Interna- 
+   learning  to  align  and  translate. In Proceedings  of        tional  Conference  on  Information  and  Knowledge 
+   the International Conference on Learning Represen-             Management . 
+   tations. 
+                                                               Jeffrey  Pennington,  Richard  Socher,  and  Christopher 
+Christian   Buck,   Jannis  Bulian,   Massimiliano    Cia-        Manning.  2014.     GloVe:   Global  vectors  for  word 
+   ramita, Wojciech Gajewski, Andrea Gesmundo, Neil               representation.   In Proceedings of Empirical Meth- 
+   Houlsby, and Wei Wang. 2018.       Ask the right ques-         ods in Natural Language Processing. 
+   tions:  Active question reformulation with reinforce- 
+   ment learning.   In Proceedings of the International        Denis Peskov, Joe Barrow, Pedro Rodriguez, Graham 
+   Conference on Learning Representations.                        Neubig, and Jordan Boyd-Graber. 2019.  Mitigating 
+                                                                  noisy  inputs  for  question  answering.   In  Proceed- 
+Eunsol Choi, He He, Mohit Iyyer, Mark Yatskar, Wen                ings of the Annual Conference of the International 
+   tau Yih, Yejin Choi, Percy Liang, and Luke Zettle-             Speech Communication Association. 
+   moyer.  2018.    QuAC:  Question  answering  in  con- 
+   text. In Proceedings of Empirical Methods in Nat-           Chen  Qu,  Liu  Yang,  Minghui  Qiu,  W.  Bruce  Croft, 
+   ural Language Processing.                                      Yongfeng  Zhang,  and  Mohit  Iyyer.  2019a.     BERT 
+                                                                  with  history  modeling  for  conversational  question 
+Abhishek    Das,  Satwik   Kottur,  Khushi    Gupta,   Avi        answering.  In Proceedings of the ACM SIGIR Con- 
+   Singh, Deshraj Yadav, José MF Moura, Devi Parikh,             ference  on  Research  and  Development  in  Informa- 
+   and Dhruv Batra. 2017. Visual dialog. In Computer              tion Retrieval. 
+   Vision and Pattern Recognition. 
+                                                               Chen  Qu,  Liu  Yang,  Minghui  Qiu,  Yongfeng  Zhang, 
+Jacob   Devlin,  Ming-Wei     Chang,   Kenton   Lee,   and        Cen Chen, W. Bruce Croft, and Mohit Iyyer. 2019b. 
+   Kristina  Toutanova.  2018.    BERT:  Pre-training  of         Attentive  history  selection  for  conversational  ques- 
+   deep bidirectional transformers for language under-            tion answering.    In Proceedings of the ACM Inter- 
+   standing.    In Conference  of  the  North  American           national Conference on Information and Knowledge 
+   Chapter of the Association for Computational Lin-              Management . 
+   guistics. 
+                                                               Pranav Rajpurkar, Jian Zhang, Konstantin Lopyrev, and 
+Li Dong, Jonathan Mallinson, Siva Reddy, and Mirella              Percy  Liang.  2016.    SQuAD:  100,000+  questions 
+   Lapata. 2017.   Learning to paraphrase for question            for machine comprehension of text.  In Proceedings 
+   answering.  In Proceedings of Empirical Methods in             of Empirical Methods in Natural Language Process- 
+   Natural Language Processing .                                  ing. 
+
+Dheeru Dua, Yizhong Wang, Pradeep Dasigi, Gabriel              Pushpendre Rastogi,  Arpit Gupta,  Tongfei Chen,  and 
+   Stanovsky, Sameer Singh, and Matt Gardner. 2019.               Lambert Mathias. 2019.     Scaling multi-domain dia- 
+   DROP: A reading comprehension benchmark requir-                logue state tracking via query reformulation. In Con- 
+   ing discrete reasoning over paragraphs.     In  Confer-       ference of the North American Chapter of the Asso- 
+   ence of the North American Chapter of the Associa-             ciation for Computational Linguistics. 
+   tion for Computational Linguistics. 
+                                                               Siva Reddy, Danqi Chen, and Christopher D Manning. 
+Ahmed Elgohary, Chen Zhao, and Jordan Boyd-Graber.                2019.  CoQA: A conversational question answering 
+   2018.    Dataset  and  baselines  for  sequential  open-       challenge.  Transactions of the Association for Com- 
+   domain question answering.      In Proceedings of Em-          putational Linguistics . 
+   pirical Methods in Natural Language Processing . 
+                                                               Abigail See, Peter J. Liu, and Christopher D. Manning. 
+Shi Feng and Jordan Boyd-Graber. 2019. What AI can                2017. Get to the point: Summarization with pointer- 
+   do for me:  Evaluating machine learning interpreta-            generator networks.    In Proceedings of the Associa- 
+   tions in cooperative play.   In International Confer-          tion for Computational Linguistics. 
+   ence on Intelligent User Interfaces. 
+                                                               Rico Sennrich, Orhan Firat, Kyunghyun Cho, Alexan- 
+Hsin-Yuan    Huang,   Eunsol   Choi,  and   Wen   tau Yih.        dra Birch, Barry Haddow, Julian Hitschler, Marcin 
+   2019. FlowQA: Grasping flow in history for conver-             Junczys-Dowmunt, Samuel Läubli, Antonio Valerio 
+   sational machine comprehension. In Proceedings of              Miceli  Barone,   Jozef  Mokry,   and  Maria  Nadejde. 
+   the International Conference on Learning Represen-             2017.  Nematus:  a toolkit for neural machine trans- 
+   tations.                                                       lation. In Proceedings of the Software Demonstra- 
+                                                                  tions of the Conference of the European Chapter of 
+Guillaume  Klein,  Yoon  Kim,  Yuntian  Deng,  Vincent            the Association for Computational Linguistics. 
+   Nguyen, Jean Senellart, and Alexander Rush. 2018. 
+   OpenNMT: Neural machine translation toolkit.         In     Hui Su, Xiaoyu Shen, Rongzhi Zhang, Fei Sun, Peng- 
+   Proceedings of Association for Machine Translation             wei Hu,  Cheng Niu,  and Jie Zhou. 2019.       Improv- 
+   in the Americas.                                               ing  multi-turn  dialogue  modelling    with  utterance 
+
+                                                          5923 
+﻿   ReWriter.    In  Proceedings  of  the  Association  for 
+   Computational Linguistics. 
+
+Saku   Sugawara,   Kentaro   Inui, Satoshi  Sekine,  and 
+   Akiko Aizawa. 2018.  What makes reading compre- 
+   hension questions easier?  In Proceedings of Empiri- 
+   cal Methods in Natural Language Processing. 
+
+Kai  Sun,  Dian   Yu,  Jianshu  Chen,  Dong   Yu,  Yejin 
+   Choi,  and  Claire  Cardie.  2019. DREAM:  A  chal- 
+   lenge dataset and models for dialogue-based reading 
+   comprehension.  Transactions of the Association for 
+   Computational Linguistics. 
+
+Alon Talmor and Jonathan Berant. 2018.       The web as 
+   a knowledge-base for answering complex questions. 
+   In Conference of the North American Chapter of the 
+   Association for Computational Linguistics . 
+
+Eric  Wallace,  Pedro  Rodriguez,  Shi  Feng,  Ikuya  Ya- 
+   mada, and Jordan Boyd-Graber. 2019.       Trick me if 
+   you can: Human-in-the-loop generation of adversar- 
+   ial question answering examples. In Transactions of 
+   the Association for Computational Linguistics. 
+
+Bonnie  Webber.  1992.    Question  answering.    In  Stu- 
+   art C. Shapiro, editor, Encyclopedia of Artificial In- 
+   telligence, 2nd edition, pages 814–822. John Wiley 
+   & Sons, Inc., New York, NY. 
+
+Dani Yogatama, Cyprien de Masson d’Autume, Jerome 
+   Connor, Tomás Kociský, Mike Chrzanowski, Ling- 
+   peng  Kong,  Angeliki  Lazaridou,  Wang  Ling,  Lei 
+   Yu, Chris Dyer, and Phil Blunsom. 2019.      Learning 
+   and evaluating general linguistic intelligence.  arXiv 
+   preprint arXiv:1901.11373 . 
+
+                                                        5924 
