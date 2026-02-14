@@ -288,3 +288,33 @@ MAAQR 提出了一套面向电商搜索的多智能体重写框架，包含知�
 #### 实验
 在离线实验中，作者展示了 CSA-QR 在改善检索召回与商品检索率方面的效果提升，并通过一系列消融实验验证了多维反馈与二元奖励建模的有效性。在线 A/B 测试表明该方法在淘宝真实流量上显著提升了点击率、转化率和交易额等关键业务指标，且在部署上采用离线批处理结合在线推理的混合策略，通过模型蒸馏和量化来满足实时性要求。
 
+
+## 数据集对比
+以下是Apple开源的开放域问答数据集，给出文章中的related work章节，该章节包含了较全面的问答数据集
+### Open-Domain Question Answering Goes Conversational via Question Rewriting
+
+QReCC 在三个公开数据集的基础上构建，并进一步将其扩展到开放域对话式问答（conversational QA）场景：QuAC（Question Answering in Context，Choi et al., 2018）、TREC Conversational Assistant Track（CAsT，Dalton et al., 2019）和 Natural Questions（NQ，Kwiatkowski et al., 2019）。QReCC 是首个支持问题重写（QR）、段落检索（passage retrieval）和阅读理解（reading comprehension）任务的大规模数据集（数据集对比见表1）。
+
+**开放域问答（Open-domain QA）。** 近年来，阅读理解（RC）方法被扩展以加入检索子任务（Chen et al., 2017; Yang et al., 2019; Lee et al., 2019）。这一任务也被称为大规模机器阅读（machine reading at scale，Chen et al., 2017）或端到端问答（end-to-end QA，Yang et al., 2019）。在这种设置中，阅读理解组件之前有一个文档检索组件。从给定的文档集合中检索文档后，提取答案跨度。端到端开放域问答的标准流程是：(1) 使用高效过滤方法（通常基于词袋表示的 BM25）将候选段落缩减到最相关的 top-k 个；(2) 使用更精细的方法（如基于向量表示的 BERT）对 top-k 段落进行重排序（Yang et al., 2019）。
+
+**对话式问答（Conversational QA）。** 与端到端问答独立发展的是，阅读理解任务被扩展到对话式场景，其中答案提取不仅依赖于当前问题，还依赖于之前的对话轮次（Choi et al., 2018; Reddy et al., 2019）。将信息检索（IR）任务扩展到对话式场景的首次尝试是最近的 TREC CAsT 2019 任务（Dalton et al., 2019）。该任务要求根据对话历史中的输入问题，对段落集合中的段落按相关性排序。CAsT 2019 的段落集合规模为 3840 万个段落，需要高效的 IR 方法。由于高效检索方法基于词袋表示，无法端到端训练以利用对话上下文的潜在表示，因此需要另一种方式处理对话上下文。解决这一计算瓶颈的方案是问题重写（QR）模型，它在问答前作为预处理步骤，从对话上下文中采样标记。
+
+**问题重写（Question Rewriting）。** CANARD（Elgohary et al., 2019）为 QuAC 数据集中的对话式问题提供了重写版本。QR 有效地修改所有后续问题，使其在脱离对话上下文的情况下也能被正确理解。这一扩展在允许检索模型融入对话上下文方面尤其有用（Voskarides et al., 2020; Vakulenko et al., 2020; Lin et al., 2020）。
+
+最近，Qu et al. 引入了 OR-QuAC 数据集，该数据集通过自动方式从 QuAC 和 CANARD 构建而成。OR-QuAC 使用了 QuAC 和 CANARD 提供的相同重写和答案。与 OR-QuAC 不同，QReCC 中的答案不局限于单一维基百科页面，答案可能分布在多个网页上。QReCC 的段落集合也更大、更多样：OR-QuAC 使用 1100 万个维基百科段落，而 QReCC 使用 5400 万个来自 CommonCrawl 的段落。OR-QuAC 的答案是单个跨度，而 QReCC 的答案由人工标注者生成，他们被要求模仿自然对话式答案，可能包含同一网页不同部分的多个跨度。
+
+TREC CAsT 2019 为检索式对话问答铺平了道路，但存在几个重要局限：(1) 缺乏训练数据；(2) 没有答案跨度。首先，CAsT 数据集仅包含 80 个对话，规模远不足以训练机器学习模型。这也是 CANARD 尽管是为阅读理解任务收集的，却在检索方法开发中发挥重要作用的原因。其次，TREC CAsT 2019 的任务是对话式段落检索而非抽取式问答，因为预期输出是排序后的段落而非文本跨度。我们设计 QReCC 的目的正是为了克服这两个局限。
+
+QReCC 数据集的规模与其他大规模对话式问答数据集相当（见表1）。与我们工作最相关的是 Ren et al. 的同期工作，他们通过众包答案跨度扩展了 TREC CAsT 数据集。由于该数据集规模不足以训练机器学习模型，仅适用于评估，作者改为在非对话式问答数据集 MS MARCO 上训练模型（Bajaj et al., 2016）。他们的评估结果显示，由于缺乏对话式训练数据，性能显著下降。TREC CAsT 将在未来继续进行，而 QReCC 数据集为训练和评估新型对话式问答方法提供了宝贵的基准。
+
+**表1：** QReCC 扩展到开放域对话式问答的数据集（QuAC、CAsT 和 NQ），以及与 QReCC 互补的数据集（CANARD 和 SaaC）。RC - 阅读理解，PR - 段落检索，QR - 问题重写。
+
+| 数据集                  | #对话数   | #问题数 | 任务              | 来源证明    |
+|-------------------------|-----------|---------|-------------------|-------------|
+| QuAC (Choi et al., 2018) | 13.6K    | 98K    | RC               | -          |
+| NQ (Kwiatkowski et al., 2019) | 0       | 307K   | RC               | -          |
+| CAST (Dalton et al., 2019) | 80      | 748    | PR               | -          |
+| CANARD (Elgohary et al., 2019) | 5.6K   | 41K    | QR               | QuAC       |
+| OR-QuAC (Qu et al., 2020) | 5.6K    | 41K    | PR+RC            | QuAC+CANARD|
+| SaaC (Ren et al., 2020)  | 80       | 748    | QR+PR+RC         | CAST       |
+| QReCC (本工作)           | 13.7K    | 81K    | QR+PR+RC         | QuAC+NQ+CAST|
